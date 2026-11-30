@@ -22,7 +22,7 @@ The agent discovers available network interfaces, captures packets from a select
 
 - `agent/` - Agent identity and telemetry schemas.
 - `capture/` - Interface discovery and packet capture.
-- `desktop/` - Desktop interface selection.
+- `desktop/` - Desktop interface selection and live monitoring window.
 - `detection/` - Detection rules and event classification.
 - `monitoring/` - Traffic statistics and event storage.
 - `service/` - Windows service components.
@@ -51,6 +51,17 @@ Install dependencies:
 
     python -m pip install -r requirements.txt
 
+## Run the desktop application
+
+From the project root, activate the virtual environment and launch:
+
+    .venv\\Scripts\\activate
+    python -m agent.main
+
+Select an adapter whose status is Up, then choose **Start monitoring**. The window displays packet and byte counters, active flows, and recent security events. Use **Stop** before changing adapters.
+
+On Windows, install a compatible Npcap release before attempting packet capture. If capture fails, run the terminal with the permissions required by your Npcap installation and check the error shown in the application. Adapter discovery and an Up status do not guarantee that packet capture permissions are available.
+
 ## Tests
 
 Run tests from the project root using commands such as:
@@ -73,7 +84,7 @@ The agent is designed to integrate with the main TRAWIQ Security platform. Backe
 
 ## Project Status
 
-The core monitoring and detection components are under development. Application startup, desktop integration, Windows service deployment, and backend communication are not yet finalized.
+The first desktop runtime integration is implemented on the `agent/runtime-integration` branch and requires validation on Windows with Npcap. Windows service deployment and backend communication are not finalized. Backend communication remains deferred until the main TRAWIQ Security API contract is defined.
 
 ## License
 
