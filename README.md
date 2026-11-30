@@ -39,7 +39,7 @@ python -m agent.main
 
 The backend URL must use HTTPS. HTTP is accepted only for local development on localhost / 127.0.0.1. The agent sends a heartbeat every two seconds while monitoring and a final `stopped` heartbeat when monitoring stops. The heartbeat includes the persistent Agent ID, hostname, adapter inventory, capture state, packet/byte counters, rates, and up to 100 recent packet-header summaries.
 
-If the ingestion key is missing, the agent continues in local-only mode. The backend URL can be overridden with `TRAWIQ_BACKEND_URL`; otherwise the confirmed Vercel URL is used. Network errors do not stop packet capture; the publisher retries on the next heartbeat interval.
+If the ingestion key is missing, the agent continues in local-only mode. The backend URL can be overridden with `TRAWIQ_BACKEND_URL`; otherwise the confirmed Vercel URL is used. The desktop app selects the active default-route adapter and starts capture automatically after launch. Network errors do not stop packet capture; the publisher retries on the next heartbeat interval.
 
 **Credential warning:** the current backend uses one shared `INGEST_API_KEY` for all sensors. This is suitable only for a controlled demo or trusted test machines. Do not embed the shared key in a public installer or distribute it to untrusted users. Before public multi-customer distribution, the backend needs per-sensor credentials / enrollment tokens and tenant-scoped authorization.
 
