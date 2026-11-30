@@ -136,6 +136,8 @@ class AgentWindow(QMainWindow):
             f"Agent ID: {get_agent_identity()['agent_id']}"
         )
         self.load_interfaces()
+        # Start capture automatically after the interface list is populated.
+        QTimer.singleShot(800, self.auto_start_monitoring)
 
     def load_interfaces(self):
         if self.monitor is not None:
@@ -164,6 +166,29 @@ class AgentWindow(QMainWindow):
             self.status_label.setText(
                 f"● Ready — {len(self.interfaces)} adapter(s) discovered."
             )
+
+    def auto_start_monitoring(self):
+        """Start on launch using the default-route adapter when available."""
+        if self.monitor is not None or not self.interfaces:
+            return
+
+        active_indexes = [
+            index for index, item in enumerate(self.interfaces)
+            if item.get("is_up")
+        ]
+        if not active_indexes:
+            self.status_label.setText(
+                "● No active adapter found. Connect to a network, then refresh adapters."
+            )
+            return
+
+        preferred = next(
+            (index for index in active_indexes
+             if self.interfaces[index].get("default_route")),
+            active_indexes[0],
+        )
+        self.interface_combo.setCurrentIndex(preferred)
+        self.start_monitoring()
 
     def start_monitoring(self):
         index = self.interface_combo.currentIndex()
