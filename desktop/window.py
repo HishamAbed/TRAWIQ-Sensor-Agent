@@ -2,7 +2,7 @@ import sys
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
     QMainWindow, QMessageBox, QPushButton, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget
 )
@@ -115,7 +115,7 @@ class AgentWindow(QMainWindow):
         self.events_table.setAlternatingRowColors(True)
         self.events_table.horizontalHeader().setStretchLastSection(True)
         self.events_table.horizontalHeader().setSectionResizeMode(
-            3, self.events_table.horizontalHeader().ResizeMode.Stretch
+            3, QHeaderView.ResizeMode.Stretch
         )
         layout.addWidget(self.events_table, 1)
 
@@ -237,10 +237,11 @@ class AgentWindow(QMainWindow):
             self.update_events(snapshot["security_events"])
 
             if capture_status["error"]:
-                self.status_label.setText(
-                    f"● Capture failed: {capture_status['error']}"
-                )
+                error_message = capture_status["error"]
                 self.stop_monitoring()
+                self.status_label.setText(
+                    f"● Capture failed: {error_message}"
+                )
             elif capture_status["running"]:
                 self.status_label.setText(
                     f"● Monitoring {snapshot['interface']} — capture active"
