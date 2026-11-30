@@ -1,90 +1,107 @@
-﻿# TRAWIQ Sensor Agent
+# TRAWIQ Sensor Agent
 
-A lightweight network monitoring agent developed as part of the TRAWIQ Security project.
+A lightweight Windows network monitoring agent developed as part of the TRAWIQ Security project.
 
 ## Purpose
 
-The agent discovers available network interfaces, captures packets from a selected interface, monitors network traffic, and detects basic suspicious traffic patterns.
+The agent discovers available network interfaces, captures packets from a selected interface, monitors network traffic, and detects basic suspicious traffic patterns. When configured, it also sends authenticated sensor heartbeats and packet-header telemetry to the TRAWIQ Security backend.
 
 ## Features
 
 - Physical and virtual network interface discovery.
 - Desktop interface selection.
-- Live packet capture using Scapy.
+- Live IPv4 packet capture using Scapy.
 - Bidirectional network flow monitoring.
 - Basic suspicious traffic detection.
-- Security event classification.
-- Persistent event storage.
+- Security event classification and persistent local event storage.
 - Stable agent identity.
-- Structured telemetry generation.
+- Structured local telemetry.
+- Optional TRAWIQ Security v1 heartbeat integration.
+- Packet-header telemetry (packet payloads are not transmitted).
 
-## Project Structure
+## Backend integration
 
-- `agent/` - Agent identity and telemetry schemas.
-- `capture/` - Interface discovery and packet capture.
-- `desktop/` - Desktop interface selection and live monitoring window.
-- `detection/` - Detection rules and event classification.
-- `monitoring/` - Traffic statistics and event storage.
-- `service/` - Windows service components.
-- `installer/` - Installer-related files.
+The standalone agent communicates with the existing TRAWIQ Security API. It uses:
+
+- `POST /api/v1/sensors/heartbeat`
+- Header: `X-TRAWIQ-INGEST-KEY`
+- JSON heartbeat schema documented in the main repository at `backend/docs/API_CONTRACTS.md`.
+
+Set the following environment variables before launching the agent:
+
+PowerShell (current terminal only):
+
+```powershell
+$env:TRAWIQ_BACKEND_URL = "https://YOUR-TRAWIQ-SERVICE.onrender.com"
+$env:TRAWIQ_INGEST_API_KEY = "YOUR_INGEST_API_KEY"
+python -m agent.main
+```
+
+The backend URL must use HTTPS. HTTP is accepted only for local development on localhost / 127.0.0.1. The agent sends a heartbeat every two seconds while monitoring and a final `stopped` heartbeat when monitoring stops. The heartbeat includes the persistent Agent ID, hostname, adapter inventory, capture state, packet/byte counters, rates, and up to 100 recent packet-header summaries.
+
+If either environment variable is missing, the agent continues in local-only mode. Network errors do not stop packet capture; the publisher retries on the next heartbeat interval.
+
+**Credential warning:** the current backend uses one shared `INGEST_API_KEY` for all sensors. This is suitable only for a controlled demo or trusted test machines. Do not embed the shared key in a public installer or distribute it to untrusted users. Before public multi-customer distribution, the backend needs per-sensor credentials / enrollment tokens and tenant-scoped authorization.
 
 ## Requirements
 
-- Python 3.14+
-- Windows
-- Npcap for packet capture on Windows.
-- Dependencies listed in `requirements.txt`.
+- Windows 10/11
+- Python 3.14+ for source development
+- Npcap for live packet capture
+- Dependencies listed in `requirements.txt`
 
-## Installation
+## Installation and development
 
-Clone the repository:
+```powershell
+git clone https://github.com/HishamAbed/TRAWIQ-Sensor-Agent.git
+cd TRAWIQ-Sensor-Agent
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
 
-    git clone https://github.com/HishamAbed/TRAWIQ-Sensor-Agent.git
-    cd TRAWIQ-Sensor-Agent
+Run the desktop application:
 
-Create a virtual environment:
+```powershell
+python -m agent.main
+```
 
-    python -m venv .venv
-    .venv\Scripts\activate
+Select an adapter whose status is Up, then choose **Start monitoring**. The window displays packet and byte counters, active flows, recent security events, and backend heartbeat status.
 
-Install dependencies:
-
-    python -m pip install -r requirements.txt
-
-## Run the desktop application
-
-From the project root, activate the virtual environment and launch:
-
-    .venv\\Scripts\\activate
-    python -m agent.main
-
-Select an adapter whose status is Up, then choose **Start monitoring**. The window displays packet and byte counters, active flows, and recent security events. Use **Stop** before changing adapters.
-
-On Windows, install a compatible Npcap release before attempting packet capture. If capture fails, run the terminal with the permissions required by your Npcap installation and check the error shown in the application. Adapter discovery and an Up status do not guarantee that packet capture permissions are available.
+Install a compatible Npcap release before attempting packet capture. If capture fails, run the terminal with the permissions required by your Npcap installation and check the error shown in the application. Adapter discovery and an Up status do not guarantee that packet capture permissions are available.
 
 ## Tests
 
-Run tests from the project root using commands such as:
+Run the existing module tests from the project root, including:
 
-    python -m detection.test_engine
-    python -m detection.test_classification
-    python -m detection.test_persistent_dedup
-    python -m monitoring.test_traffic_stats
-    python -m monitoring.test_flow_cleanup
-    python -m monitoring.test_event_store
-    python -m monitoring.test_event_integration
-    python -m capture.test_capture
-    python -m agent.test_schemas
+```powershell
+python -m agent.test_backend_client
+python -m agent.test_schemas
+python -m detection.test_engine
+python -m detection.test_classification
+python -m detection.test_persistent_dedup
+python -m monitoring.test_traffic_stats
+python -m monitoring.test_flow_cleanup
+python -m monitoring.test_event_store
+python -m monitoring.test_event_integration
+python -m capture.test_capture
+```
 
-Packet capture may require administrator privileges and a compatible Npcap installation.
+Live packet-capture validation requires a Windows machine with Npcap and suitable permissions. End-to-end backend validation additionally requires the deployed backend URL and a valid ingestion key.
 
-## Backend Integration
+## Project structure
 
-The agent is designed to integrate with the main TRAWIQ Security platform. Backend communication will be implemented after the backend API contract is defined.
+- `agent/` - Agent identity, schemas, and backend client.
+- `capture/` - Interface discovery and packet capture.
+- `desktop/` - Desktop monitoring window.
+- `detection/` - Detection rules and event classification.
+- `monitoring/` - Traffic statistics, event storage, and live monitor.
+- `installer/` - Inno Setup installer files.
+- `service/` - Future Windows service implementation (not yet implemented).
 
-## Project Status
+## Project status
 
-The first desktop runtime integration is implemented on the `agent/runtime-integration` branch and requires validation on Windows with Npcap. Windows service deployment and backend communication are not finalized. Backend communication remains deferred until the main TRAWIQ Security API contract is defined.
+The desktop runtime and initial backend heartbeat integration are implemented on `agent/runtime-integration`. Windows service deployment, IPv6 capture, per-sensor credentials, and full end-to-end validation against the hosted backend remain future work.
 
 ## License
 
