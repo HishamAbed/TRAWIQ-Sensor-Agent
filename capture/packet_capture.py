@@ -2,7 +2,7 @@ import threading
 from collections import Counter
 from datetime import datetime, timezone
 
-from scapy.all import sniff, IP, TCP, UDP, ICMP
+from scapy.all import sniff, IP, TCP, UDP, ICMP, Ether
 
 
 class PacketCapture:
@@ -38,11 +38,19 @@ class PacketCapture:
         elif packet.haslayer(ICMP):
             protocol = "ICMP"
 
+        source_mac = None
+        destination_mac = None
+        if packet.haslayer(Ether):
+            source_mac = packet[Ether].src
+            destination_mac = packet[Ether].dst
+
         packet_info = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "interface": self.interface,
             "source_ip": ip_layer.src,
             "destination_ip": ip_layer.dst,
+            "source_mac": source_mac,
+            "destination_mac": destination_mac,
             "protocol": protocol,
             "source_port": None,
             "destination_port": None,
