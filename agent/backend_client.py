@@ -1,0 +1,244 @@
+"""Authenticated telemetry client for the TRAWIQ Security sensor API.
+
+Configuration is supplied through environment variables so credentials are
+never committed to source control or embedded in the installer:
+TRAWIQ_BACKEND_URL and TRAWIQ_INGEST_API_KEY.
+"""
+
+from collections import deque
+from datetime import datetime, timezone
+import json
+import os
+import threading
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
+
+
+HEARTBEAT_PATH = "/api/v1/sensors/heartbeat"
+HEARTBEAT_INTERVAL_SECONDS = 2.0
+REQUEST_TIMEOUT_SECONDS = 4.0
+
+
+def get_backend_configuration():
+    """Read and validate backend URL and ingestion key from the environment."""
+    base_url = os.environ.get("TRAWIQ_BACKEND_URL", "").strip().rstrip("/")
+    api_key = os.environ.get("TRAWIQ_INGEST_API_KEY", "").strip()
+
+    if not base_url or not api_key:
+        return None, None
+
+    parsed = urlparse(base_url)
+    local_hosts = {"localhost", "127.0.0.1", "::1"}
+    if parsed.scheme != "https" and not (
+        parsed.scheme == "http" and parsed.hostname in local_hosts
+    ):
+        raise ValueError(
+            "TRAWIQ_BACKEND_URL must use HTTPS. HTTP is allowed only for localhost."
+        )
+    if not parsed.netloc:
+        raise ValueError("TRAWIQ_BACKEND_URL is not a valid absolute URL.")
+
+    return base_url, api_key
+
+
+def _normalize_interface(item):
+    """Map local adapter discovery data to the backend v1 sensor schema."""
+    category = str(item.get("type") or "Other").strip().lower()
+    category_map = {
+        "wi-fi": "wifi",
+        "wifi": "wifi",
+        "ethernet": "ethernet",
+        "vmware": "virtual",
+        "virtualbox": "virtual",
+        "hyper-v": "virtual",
+    }
+    return {
+        "name": str(item["name"]),
+        "description": item.get("description") or None,
+        "ip": item.get("ipv4") or None,
+        "mac": item.get("mac") or None,
+        "category": category_map.get(category, "other"),
+        "default_route": bool(item.get("default_route", False)),
+        "can_capture": True,
+    }
+
+
+def build_heartbeat_payload(
+    identity,
+    interfaces,
+    active_interface,
+    snapshot,
+    capture_state,
+    packets_per_second=0.0,
+    bytes_per_second=0.0,
+):
+    """Build the exact v1 heartbeat body expected by TRAWIQ Security."""
+    if capture_state not in {"starting", "capturing", "stopped"}:
+        raise ValueError("Unsupported capture state.")
+
+    stats = snapshot.get("capture_stats", {})
+    recent_packets = []
+    for packet in snapshot.get("recent_packets", [])[-100:]:
+        recent_packets.append({
+            "timestamp": packet.get("timestamp") or datetime.now(timezone.utc).isoformat(),
+            "interface_name": packet.get("interface") or active_interface,
+            "direction": "OBSERVED",
+            "src_ip": packet.get("source_ip"),
+            "dst_ip": packet.get("destination_ip"),
+            "src_port": packet.get("source_port"),
+            "dst_port": packet.get("destination_port"),
+            "src_mac": packet.get("source_mac"),
+            "dst_mac": packet.get("destination_mac"),
+            "protocol": str(packet.get("protocol") or "OTHER").upper(),
+            "length": max(0, int(packet.get("packet_size", 0))),
+        })
+
+    return {
+        "sensor_id": str(identity["agent_id"])[:128],
+        "hostname": str(identity["hostname"])[:255],
+        "interfaces": [_normalize_interface(item) for item in interfaces[:64]],
+        "active_interface": str(active_interface)[:256],
+        "agent_version": str(identity.get("agent_version", "1.0.0"))[:64],
+        "capture_state": capture_state,
+        "packet_count": max(0, int(stats.get("total_packets", 0))),
+        "byte_count": max(0, int(stats.get("total_bytes", 0))),
+        "packets_per_second": max(0.0, float(packets_per_second)),
+        "bytes_per_second": max(0.0, float(bytes_per_second)),
+        "last_packet_at": recent_packets[-1]["timestamp"] if recent_packets else None,
+        "recent_packets": recent_packets,
+    }
+
+
+class BackendTelemetryPublisher:
+    """Send periodic sensor heartbeats without blocking the desktop UI."""
+
+    def __init__(
+        self,
+        identity,
+        interfaces_provider,
+        snapshot_provider,
+        active_interface_provider,
+        interval=HEARTBEAT_INTERVAL_SECONDS,
+    ):
+        self.identity = identity
+        self.interfaces_provider = interfaces_provider
+        self.snapshot_provider = snapshot_provider
+        self.active_interface_provider = active_interface_provider
+        self.interval = interval
+        self.base_url, self.api_key = get_backend_configuration()
+        if not self.base_url or not self.api_key:
+            raise ValueError(
+                "Set TRAWIQ_BACKEND_URL and TRAWIQ_INGEST_API_KEY before starting."
+            )
+
+        self._stop_event = threading.Event()
+        self._thread = None
+        self._lock = threading.Lock()
+        self._last_success_at = None
+        self._last_error = None
+        self._previous_packets = 0
+        self._previous_bytes = 0
+        self._previous_time = None
+
+    def start(self):
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(
+            target=self._run,
+            name="TRAWIQ-Backend-Telemetry",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def stop(self, timeout=6):
+        self._stop_event.set()
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=timeout)
+
+    def get_status(self):
+        with self._lock:
+            return {
+                "configured": True,
+                "online": self._last_success_at is not None and self._last_error is None,
+                "last_success_at": self._last_success_at,
+                "error": self._last_error,
+                "thread_alive": bool(self._thread and self._thread.is_alive()),
+            }
+
+    def _send_heartbeat(self, capture_state):
+        snapshot = self.snapshot_provider()
+        now = time.monotonic()
+        stats = snapshot.get("capture_stats", {})
+        packets = int(stats.get("total_packets", 0))
+        byte_count = int(stats.get("total_bytes", 0))
+
+        if self._previous_time is None:
+            packets_per_second = 0.0
+            bytes_per_second = 0.0
+        else:
+            elapsed = max(now - self._previous_time, 0.001)
+            packets_per_second = max(0, packets - self._previous_packets) / elapsed
+            bytes_per_second = max(0, byte_count - self._previous_bytes) / elapsed
+
+        payload = build_heartbeat_payload(
+            identity=self.identity,
+            interfaces=self.interfaces_provider(),
+            active_interface=self.active_interface_provider(),
+            snapshot=snapshot,
+            capture_state=capture_state,
+            packets_per_second=packets_per_second,
+            bytes_per_second=bytes_per_second,
+        )
+        request = Request(
+            self.base_url + HEARTBEAT_PATH,
+            data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "X-TRAWIQ-INGEST-KEY": self.api_key,
+            },
+            method="POST",
+        )
+
+        with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            if response.status < 200 or response.status >= 300:
+                raise RuntimeError(f"Backend returned HTTP {response.status}.")
+            response.read(4096)
+
+        self._previous_packets = packets
+        self._previous_bytes = byte_count
+        self._previous_time = now
+        with self._lock:
+            self._last_success_at = datetime.now(timezone.utc).isoformat()
+            self._last_error = None
+
+    def _run(self):
+        while not self._stop_event.is_set():
+            try:
+                self._send_heartbeat("capturing")
+            except HTTPError as error:
+                with self._lock:
+                    self._last_error = f"Backend rejected heartbeat (HTTP {error.code})."
+            except (URLError, TimeoutError, OSError, ValueError, RuntimeError) as error:
+                with self._lock:
+                    self._last_error = str(error)[:300]
+            except Exception:
+                with self._lock:
+                    self._last_error = "Unexpected telemetry error."
+
+            if self._stop_event.wait(self.interval):
+                break
+
+        # Send a final stopped heartbeat so the dashboard does not show a
+        # recently stopped process as actively capturing.
+        try:
+            self._send_heartbeat("stopped")
+        except HTTPError as error:
+            with self._lock:
+                self._last_error = f"Final heartbeat rejected (HTTP {error.code})."
+        except Exception as error:
+            with self._lock:
+                self._last_error = f"Final heartbeat failed: {str(error)[:250]}"
