@@ -4,10 +4,12 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
     QMainWindow, QMessageBox, QPushButton, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget
+    QTableWidgetItem, QVBoxLayout, QWidget, QInputDialog
 )
 
-from agent.backend_client import BackendTelemetryPublisher
+from agent.backend_client import (
+    BackendTelemetryPublisher, get_backend_configuration, save_ingest_api_key
+)
 from agent.identity import get_agent_identity
 from capture.interfaces import discover_interfaces
 from monitoring.live_monitor import LiveTrafficMonitor
@@ -168,9 +170,30 @@ class AgentWindow(QMainWindow):
             )
 
     def auto_start_monitoring(self):
-        """Start on launch using the default-route adapter when available."""
+        """Configure the backend once, then start on the default-route adapter."""
         if self.monitor is not None or not self.interfaces:
             return
+
+        base_url, api_key = get_backend_configuration()
+        if not api_key:
+            key, accepted = QInputDialog.getText(
+                self,
+                "Connect to TRAWIQ Security",
+                "Enter the Sensor Ingestion API Key. It will be saved in this Windows user's credential vault.\\n\\nLeave it empty to run in local-only mode.",
+                QInputDialog.EchoMode.Password,
+            )
+            if accepted and key.strip():
+                try:
+                    save_ingest_api_key(key)
+                except Exception as error:
+                    QMessageBox.warning(
+                        self, "Credential storage failed",
+                        f"Could not securely save the API key: {error}",
+                    )
+            else:
+                self.backend_status_label.setText(
+                    "Backend: local-only mode — no ingestion key configured"
+                )
 
         active_indexes = [
             index for index, item in enumerate(self.interfaces)
