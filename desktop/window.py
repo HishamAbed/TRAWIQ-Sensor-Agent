@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QVBoxLayout, QWidget
 )
 
+from agent.backend_client import BackendTelemetryPublisher
 from agent.identity import get_agent_identity
 from capture.interfaces import discover_interfaces
 from monitoring.live_monitor import LiveTrafficMonitor
@@ -19,6 +20,7 @@ class AgentWindow(QMainWindow):
         super().__init__()
         self.interfaces = []
         self.monitor = None
+        self.backend_publisher = None
         self.setWindowTitle("TRAWIQ Sensor Agent")
         self.setMinimumSize(1000, 700)
         self.setStyleSheet("""
@@ -75,7 +77,10 @@ class AgentWindow(QMainWindow):
 
         self.status_label = QLabel("● Ready — select an active adapter.")
         self.status_label.setObjectName("muted")
+        self.backend_status_label = QLabel("Backend: not configured — local monitoring only")
+        self.backend_status_label.setObjectName("muted")
         layout.addWidget(self.status_label)
+        layout.addWidget(self.backend_status_label)
 
         metrics_card = QFrame()
         metrics_card.setObjectName("card")
@@ -186,6 +191,21 @@ class AgentWindow(QMainWindow):
             )
             return
 
+        try:
+            self.backend_publisher = BackendTelemetryPublisher(
+                identity=monitor.identity,
+                interfaces_provider=lambda: list(self.interfaces),
+                snapshot_provider=monitor.get_snapshot,
+                active_interface_provider=lambda: monitor.interface,
+            )
+            self.backend_publisher.start()
+            self.backend_status_label.setText("Backend: connecting...")
+        except ValueError as error:
+            self.backend_publisher = None
+            self.backend_status_label.setText(
+                f"Backend: local mode — {error}"
+            )
+
         self.interface_combo.setEnabled(False)
         self.refresh_button.setEnabled(False)
         self.start_button.setEnabled(False)
@@ -205,6 +225,12 @@ class AgentWindow(QMainWindow):
             self.status_label.setText("● Monitoring stopped.")
         except Exception as error:
             self.status_label.setText(f"● Stop warning: {error}")
+
+        if self.backend_publisher is not None:
+            self.backend_publisher.stop()
+            self.backend_publisher = None
+            self.backend_status_label.setText("Backend: stopped heartbeat sent (if reachable)")
+
         self.interface_combo.setEnabled(True)
         self.refresh_button.setEnabled(True)
         self.start_button.setEnabled(True)
@@ -235,6 +261,21 @@ class AgentWindow(QMainWindow):
                 f"{len(snapshot['security_events']):,}"
             )
             self.update_events(snapshot["security_events"])
+
+            if self.backend_publisher is not None:
+                backend_status = self.backend_publisher.get_status()
+                if backend_status["online"]:
+                    self.backend_status_label.setText(
+                        f"Backend: connected — last heartbeat {backend_status['last_success_at']}"
+                    )
+                elif backend_status["error"]:
+                    self.backend_status_label.setText(
+                        f"Backend: retrying — {backend_status['error']}"
+                    )
+                else:
+                    self.backend_status_label.setText(
+                        "Backend: waiting for first heartbeat..."
+                    )
 
             if capture_status["error"]:
                 error_message = capture_status["error"]
