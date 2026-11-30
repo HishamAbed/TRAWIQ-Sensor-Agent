@@ -5,7 +5,6 @@ never committed to source control or embedded in the installer:
 TRAWIQ_BACKEND_URL and TRAWIQ_INGEST_API_KEY.
 """
 
-from collections import deque
 from datetime import datetime, timezone
 import json
 import os
@@ -141,6 +140,7 @@ class BackendTelemetryPublisher:
         self._previous_packets = 0
         self._previous_bytes = 0
         self._previous_time = None
+        self._last_packet_timestamp = None
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -183,6 +183,16 @@ class BackendTelemetryPublisher:
             packets_per_second = max(0, packets - self._previous_packets) / elapsed
             bytes_per_second = max(0, byte_count - self._previous_bytes) / elapsed
 
+        # The backend appends packet summaries. Send only new packets.
+        packet_history = snapshot.get("recent_packets", [])
+        new_packets = [
+            item for item in packet_history
+            if self._last_packet_timestamp is None
+            or str(item.get("timestamp", "")) > self._last_packet_timestamp
+        ]
+        snapshot = dict(snapshot)
+        snapshot["recent_packets"] = new_packets
+
         payload = build_heartbeat_payload(
             identity=self.identity,
             interfaces=self.interfaces_provider(),
@@ -211,6 +221,8 @@ class BackendTelemetryPublisher:
         self._previous_packets = packets
         self._previous_bytes = byte_count
         self._previous_time = now
+        if new_packets:
+            self._last_packet_timestamp = str(new_packets[-1].get("timestamp", ""))
         with self._lock:
             self._last_success_at = datetime.now(timezone.utc).isoformat()
             self._last_error = None
