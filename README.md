@@ -72,7 +72,7 @@ Build the Windows application folder with PyInstaller (including the credential-
 pyinstaller --noconfirm --clean --onedir --name TRAWIQ-Sensor-Agent --paths . --collect-all keyring agent\\main.py
 ```
 
-Select an adapter whose status is Up, then choose **Start monitoring**. The window displays packet and byte counters, active flows, recent security events, and backend heartbeat status.
+The desktop app automatically selects the active default-route adapter and starts monitoring after launch. You can stop monitoring to refresh or change the selected adapter. The window displays packet and byte counters, active flows, recent security events, and backend heartbeat status.
 
 Install a compatible Npcap release before attempting packet capture. If capture fails, run the terminal with the permissions required by your Npcap installation and check the error shown in the application. Adapter discovery and an Up status do not guarantee that packet capture permissions are available.
 
