@@ -1,0 +1,62 @@
+name: Build TRAWIQ Sensor Agent for Windows
+
+on:
+  push:
+    branches:
+      - agent/runtime-integration
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout agent branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller
+
+      - name: Run backend heartbeat contract tests
+        run: python -m agent.test_backend_client
+
+      - name: Build Windows application
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onedir --name TRAWIQ-Sensor-Agent --paths . --collect-all keyring --collect-all scapy agent\main.py
+
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          & "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe" "installer\TRAWIQ-Sensor-Agent.iss"
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: TRAWIQ-Sensor-Agent-Setup
+          path: installer/Output/TRAWIQ-Sensor-Agent-Setup.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload portable application folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: TRAWIQ-Sensor-Agent-Portable
+          path: dist/TRAWIQ-Sensor-Agent/
+          if-no-files-found: error
+          retention-days: 14
