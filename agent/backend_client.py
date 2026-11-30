@@ -22,7 +22,7 @@ REQUEST_TIMEOUT_SECONDS = 4.0
 
 def get_backend_configuration():
     """Read and validate backend URL and ingestion key from the environment."""
-    base_url = os.environ.get("TRAWIQ_BACKEND_URL", "").strip().rstrip("/")
+    base_url = os.environ.get("TRAWIQ_BACKEND_URL", "https://trawiq-security.vercel.app").strip().rstrip("/")
     api_key = os.environ.get("TRAWIQ_INGEST_API_KEY", "").strip()
 
     if not base_url or not api_key:
