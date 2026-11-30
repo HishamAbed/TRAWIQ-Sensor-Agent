@@ -1,8 +1,8 @@
 """Authenticated telemetry client for the TRAWIQ Security sensor API.
 
-Configuration is supplied through environment variables so credentials are
-never committed to source control or embedded in the installer:
-TRAWIQ_BACKEND_URL and TRAWIQ_INGEST_API_KEY.
+The backend URL defaults to the existing TRAWIQ Security deployment. The
+ingestion key is read from TRAWIQ_INGEST_API_KEY or the current OS credential
+vault; credentials are never committed to source control or embedded in the installer.
 """
 
 from datetime import datetime, timezone
