@@ -179,7 +179,7 @@ class AgentWindow(QMainWindow):
             key, accepted = QInputDialog.getText(
                 self,
                 "Connect to TRAWIQ Security",
-                "Enter the Sensor Ingestion API Key. It will be saved in this Windows user's credential vault.\\n\\nLeave it empty to run in local-only mode.",
+                "Enter the Sensor Ingestion API Key. It will be saved in this Windows user's credential vault.\n\nLeave it empty to run in local-only mode.",
                 QInputDialog.EchoMode.Password,
             )
             if accepted and key.strip():
