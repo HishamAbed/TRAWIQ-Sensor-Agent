@@ -3,7 +3,7 @@ import sys
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
-    QMainWindow, QMessageBox, QPushButton, QTableWidget,
+    QMainWindow, QMessageBox, QPushButton, QLineEdit, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget, QInputDialog
 )
 
@@ -180,7 +180,7 @@ class AgentWindow(QMainWindow):
                 self,
                 "Connect to TRAWIQ Security",
                 "Enter the Sensor Ingestion API Key. It will be saved in this Windows user's credential vault.\n\nLeave it empty to run in local-only mode.",
-                QInputDialog.EchoMode.Password,
+                QLineEdit.EchoMode.Password,
             )
             if accepted and key.strip():
                 try:
