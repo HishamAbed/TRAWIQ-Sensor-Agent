@@ -35,7 +35,7 @@ jobs:
       - name: Build Windows application
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --onedir --name TRAWIQ-Sensor-Agent --paths . --collect-all keyring --collect-all scapy agent\main.py
+          pyinstaller --noconfirm --clean --onedir --uac-admin --name TRAWIQ-Sensor-Agent --paths . --collect-all keyring --collect-all scapy agent\main.py
 
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
