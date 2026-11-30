@@ -65,7 +65,9 @@ class BackendHeartbeatTests(unittest.TestCase):
         self.assertEqual(payload["recent_packets"], [])
 
     def test_backend_configuration_requires_both_values(self):
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.dict(os.environ, {}, clear=True), patch(
+            "agent.backend_client.get_saved_ingest_api_key", return_value=""
+        ):
             self.assertEqual(get_backend_configuration(), (None, None))
 
     def test_backend_configuration_rejects_public_http(self):
