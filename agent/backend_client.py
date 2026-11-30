@@ -8,6 +8,8 @@ TRAWIQ_BACKEND_URL and TRAWIQ_INGEST_API_KEY.
 from datetime import datetime, timezone
 import json
 import os
+
+import keyring
 import threading
 import time
 from urllib.error import HTTPError, URLError
@@ -18,12 +20,30 @@ from urllib.request import Request, urlopen
 HEARTBEAT_PATH = "/api/v1/sensors/heartbeat"
 HEARTBEAT_INTERVAL_SECONDS = 2.0
 REQUEST_TIMEOUT_SECONDS = 4.0
+KEYRING_SERVICE = "TRAWIQ Sensor Agent"
+KEYRING_ACCOUNT = "ingest-api-key"
+
+
+def save_ingest_api_key(api_key):
+    """Store the ingestion key in the current Windows user's credential vault."""
+    value = str(api_key or "").strip()
+    if len(value) < 32:
+        raise ValueError("The ingestion key looks too short. Check the value and try again.")
+    keyring.set_password(KEYRING_SERVICE, KEYRING_ACCOUNT, value)
+
+
+def get_saved_ingest_api_key():
+    """Read the key from the OS credential vault; never store it in project files."""
+    try:
+        return keyring.get_password(KEYRING_SERVICE, KEYRING_ACCOUNT) or ""
+    except Exception:
+        return ""
 
 
 def get_backend_configuration():
     """Read and validate backend URL and ingestion key from the environment."""
     base_url = os.environ.get("TRAWIQ_BACKEND_URL", "https://trawiq-security.vercel.app").strip().rstrip("/")
-    api_key = os.environ.get("TRAWIQ_INGEST_API_KEY", "").strip()
+    api_key = os.environ.get("TRAWIQ_INGEST_API_KEY", "").strip() or get_saved_ingest_api_key().strip()
 
     if not base_url or not api_key:
         return None, None
