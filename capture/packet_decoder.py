@@ -3,7 +3,7 @@
 The decoder records structured protocol fields, never application payload bytes.
 """
 from datetime import datetime, timezone
-from scapy.data import IP_PROTOS
+import socket
 from scapy.layers.inet import IP, TCP, UDP, ICMP
 from scapy.layers.inet6 import IPv6
 from scapy.layers.l2 import ARP, Ether, Dot1Q
@@ -56,15 +56,15 @@ def decode_packet(packet, interface_name):
         src_ip, dst_ip, protocol = str(arp.psrc), str(arp.pdst), "ARP"
         layers["network"] = {
             "name": "ARP", "hardware_type": int(arp.hwtype),
-            "protocol_type": int(arp.ptype), "hardware_size": int(arp.hwlen),
-            "protocol_size": int(arp.plen), "operation": int(arp.op),
+            "protocol_type": int(arp.ptype), "hardware_size": int(arp.hwlen or 6),
+            "protocol_size": int(arp.plen or 4), "operation": int(arp.op),
             "sender_mac": str(arp.hwsrc), "sender_ip": str(arp.psrc),
             "target_mac": str(arp.hwdst), "target_ip": str(arp.pdst),
         }
     elif packet.haslayer(IP):
         ip = packet[IP]
         src_ip, dst_ip = str(ip.src), str(ip.dst)
-        protocol = str(IP_PROTOS.get(int(ip.proto), f"IP/{int(ip.proto)}")).upper()
+        protocol = socket.getprotobynumber(int(ip.proto)).upper() if int(ip.proto) in range(256) else f"IP/{int(ip.proto)}"
         layers["network"] = {
             "name": "IPv4", "version": int(ip.version),
             "header_length": int(ip.ihl or 0) * 4,
