@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from agent.backend_client import build_heartbeat_payload, get_backend_configuration, get_backend_credential_header
+from agent.backend_client import build_heartbeat_payload, get_backend_configuration, get_backend_credential_header, enroll_sensor
 
 
 def _identity():
@@ -82,6 +82,29 @@ class BackendHeartbeatTests(unittest.TestCase):
             "agent.backend_client.get_saved_sensor_key", return_value=""
         ):
             self.assertEqual(get_backend_credential_header(), "X-TRAWIQ-INGEST-KEY")
+
+    def test_enrollment_exchanges_code_and_saves_device_key(self):
+        class FakeResponse:
+            status = 201
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self, _limit):
+                return b'{"sensor_id":"TRAWIQ-AGENT-123","sensor_key":"device-key-" + b"x" * 50}'
+
+        with patch("agent.backend_client.urlopen", return_value=FakeResponse()) as open_url, patch(
+            "agent.backend_client.save_sensor_key"
+        ) as save_key:
+            result = enroll_sensor("https://trawiq-security.vercel.app", "one-time-code", _identity())
+        self.assertEqual(result["sensor_id"], "TRAWIQ-AGENT-123")
+        save_key.assert_called_once_with(result["sensor_key"])
+        request = open_url.call_args.args[0]
+        self.assertTrue(request.full_url.endswith("/api/v1/sensors/enroll"))
+        self.assertIn(b"one-time-code", request.data)
 
     def test_backend_configuration_rejects_public_http(self):
         with patch.dict(os.environ, {
