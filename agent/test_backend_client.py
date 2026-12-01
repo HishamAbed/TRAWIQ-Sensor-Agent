@@ -37,6 +37,11 @@ class BackendHeartbeatTests(unittest.TestCase):
                 "destination_mac": "aa:bb:cc:dd:ee:ff",
                 "protocol": "TCP",
                 "packet_size": 74,
+                "layers": {
+                    "frame": {"captured_length": 74},
+                    "network": {"name": "IPv4", "ttl": 64},
+                    "transport": {"name": "TCP", "flags": "S"},
+                },
             }],
         }
         payload = build_heartbeat_payload(
@@ -54,6 +59,8 @@ class BackendHeartbeatTests(unittest.TestCase):
         self.assertEqual(payload["recent_packets"][0]["dst_ip"], "1.1.1.1")
         self.assertEqual(payload["recent_packets"][0]["dst_port"], 443)
         self.assertNotIn("payload", payload["recent_packets"][0])
+        self.assertEqual(payload["recent_packets"][0]["layers"]["network"]["ttl"], 64)
+        self.assertEqual(payload["recent_packets"][0]["layers"]["transport"]["flags"], "S")
 
     def test_heartbeat_without_recent_packets_has_null_last_packet(self):
         payload = build_heartbeat_payload(
