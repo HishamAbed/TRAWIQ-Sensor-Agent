@@ -46,7 +46,7 @@ def decode_packet(packet, interface_name):
     if packet.haslayer(Dot1Q):
         vlan = packet[Dot1Q]
         layers["vlan"] = {
-            "priority": int(vlan.prio), "drop_eligible": int(vlan.id),
+            "priority": int(vlan.prio), "drop_eligible": int(vlan.dei),
             "vlan_id": int(vlan.vlan), "encapsulated_type": int(vlan.type),
         }
 
