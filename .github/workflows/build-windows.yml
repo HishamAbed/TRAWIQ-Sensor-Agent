@@ -25,18 +25,14 @@ jobs:
           python -m pip install pyinstaller
       - name: Compile source
         run: python -m compileall -q agent desktop capture detection monitoring
-      - name: Build Windows application
+      - name: Build single-file Windows executable
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --onedir --name TRAWIQ-Sensor-Agent --paths . --collect-all keyring --collect-all scapy agent/main.py
-      - name: Package Windows build
-        shell: pwsh
-        run: |
-          Compress-Archive -Path dist/TRAWIQ-Sensor-Agent -DestinationPath TRAWIQ-Sensor-Agent-Windows.zip -Force
-      - name: Upload Windows build
+          pyinstaller --noconfirm --clean --onefile --windowed --name TRAWIQ-Sensor-Agent --paths . --collect-all keyring --collect-all scapy --collect-all PySide6 agent/main.py
+      - name: Upload standalone EXE
         uses: actions/upload-artifact@v4
         with:
-          name: TRAWIQ-Sensor-Agent-Windows
-          path: TRAWIQ-Sensor-Agent-Windows.zip
+          name: TRAWIQ-Sensor-Agent-EXE
+          path: dist/TRAWIQ-Sensor-Agent.exe
           if-no-files-found: error
           retention-days: 30
