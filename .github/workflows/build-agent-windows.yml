@@ -3,6 +3,7 @@ name: Build TRAWIQ Sensor Agent for Windows
 on:
   push:
     branches:
+      - main
       - agent/runtime-integration
   workflow_dispatch:
 
@@ -28,6 +29,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install pyinstaller
+
+      - name: Run packet decoder tests
+        run: python -m capture.test_packet_decoder
 
       - name: Run backend heartbeat contract tests
         run: python -m agent.test_backend_client
