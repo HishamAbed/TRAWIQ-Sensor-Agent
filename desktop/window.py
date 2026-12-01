@@ -70,11 +70,14 @@ class AgentWindow(QMainWindow):
         self.start_button = QPushButton("Start monitoring")
         self.stop_button = QPushButton("Stop")
         self.stop_button.setEnabled(False)
+        self.reenroll_button = QPushButton("Re-enroll sensor")
+        self.reenroll_button.setObjectName("secondary")
         controls.addWidget(QLabel("Network interface:"))
         controls.addWidget(self.interface_combo, 1)
         controls.addWidget(self.refresh_button)
         controls.addWidget(self.start_button)
         controls.addWidget(self.stop_button)
+        controls.addWidget(self.reenroll_button)
         layout.addWidget(control_card)
 
         self.status_label = QLabel("● Ready — select an active adapter.")
@@ -129,6 +132,7 @@ class AgentWindow(QMainWindow):
         self.refresh_button.clicked.connect(self.load_interfaces)
         self.start_button.clicked.connect(self.start_monitoring)
         self.stop_button.clicked.connect(self.stop_monitoring)
+        self.reenroll_button.clicked.connect(self.reenroll_sensor)
 
         self.refresh_timer = QTimer(self)
         self.refresh_timer.timeout.connect(self.refresh_snapshot)
@@ -216,6 +220,33 @@ class AgentWindow(QMainWindow):
         self.interface_combo.setCurrentIndex(preferred)
         self.start_monitoring()
 
+    def reenroll_sensor(self):
+        """Replace a revoked/old device key using a fresh customer enrollment code."""
+        if self.monitor is not None:
+            QMessageBox.information(
+                self, "Stop monitoring first",
+                "Stop monitoring before replacing this sensor's backend credential.",
+            )
+            return
+        base_url, _current_key = get_backend_configuration()
+        if not base_url:
+            QMessageBox.warning(self, "Backend unavailable", "Check TRAWIQ_BACKEND_URL first.")
+            return
+        code, accepted = QInputDialog.getText(
+            self,
+            "Re-enroll TRAWIQ Sensor",
+            "Paste a new one-time enrollment code from your customer dashboard.",
+            QLineEdit.EchoMode.Password,
+        )
+        if not accepted or not code.strip():
+            return
+        try:
+            enroll_sensor(base_url, code, get_agent_identity())
+            self.backend_status_label.setText("Backend: new device credential saved — start monitoring to reconnect")
+            QMessageBox.information(self, "Sensor re-enrolled", "A new device credential was saved securely.")
+        except Exception as error:
+            QMessageBox.warning(self, "Re-enrollment failed", str(error))
+
     def start_monitoring(self):
         index = self.interface_combo.currentIndex()
         if index < 0 or index >= len(self.interfaces):
@@ -261,6 +292,7 @@ class AgentWindow(QMainWindow):
         self.refresh_button.setEnabled(False)
         self.start_button.setEnabled(False)
         self.stop_button.setEnabled(True)
+        self.reenroll_button.setEnabled(False)
         self.status_label.setText(
             f"● Starting capture on {selected['name']}..."
         )
@@ -286,6 +318,7 @@ class AgentWindow(QMainWindow):
         self.refresh_button.setEnabled(True)
         self.start_button.setEnabled(True)
         self.stop_button.setEnabled(False)
+        self.reenroll_button.setEnabled(True)
         self.refresh_snapshot()
 
     def refresh_snapshot(self):
