@@ -168,7 +168,7 @@ def decode_packet(packet, interface_name):
         }
 
     # Keep an ordered protocol list so the inspector can show every decoded layer.
-    layers["protocol_stack"] = [layer.__name__ for layer in packet.layers()]
+    layers["protocol_stack"] = {"protocols": [layer.__name__ for layer in packet.layers()]}
     stamp = getattr(packet, "time", None)
     try:
         timestamp = datetime.fromtimestamp(float(stamp), timezone.utc).isoformat().replace("+00:00", "Z")
