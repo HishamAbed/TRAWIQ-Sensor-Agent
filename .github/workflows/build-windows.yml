@@ -1,0 +1,42 @@
+name: Build TRAWIQ Sensor Agent for Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller
+      - name: Compile source
+        run: python -m compileall -q agent desktop capture detection monitoring
+      - name: Build Windows application
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onedir --name TRAWIQ-Sensor-Agent --paths . --collect-all keyring --collect-all scapy agent/main.py
+      - name: Package Windows build
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/TRAWIQ-Sensor-Agent -DestinationPath TRAWIQ-Sensor-Agent-Windows.zip -Force
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: TRAWIQ-Sensor-Agent-Windows
+          path: TRAWIQ-Sensor-Agent-Windows.zip
+          if-no-files-found: error
+          retention-days: 30
