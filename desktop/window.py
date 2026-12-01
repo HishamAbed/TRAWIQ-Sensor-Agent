@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from agent.backend_client import (
-    BackendTelemetryPublisher, get_backend_configuration, save_ingest_api_key
+    BackendTelemetryPublisher, get_backend_configuration, enroll_sensor
 )
 from agent.identity import get_agent_identity
 from capture.interfaces import discover_interfaces
@@ -176,23 +176,26 @@ class AgentWindow(QMainWindow):
 
         base_url, api_key = get_backend_configuration()
         if not api_key:
-            key, accepted = QInputDialog.getText(
+            code, accepted = QInputDialog.getText(
                 self,
                 "Connect to TRAWIQ Security",
-                "Enter the Sensor Ingestion API Key. It will be saved in this Windows user's credential vault.\n\nLeave it empty to run in local-only mode.",
+                "Paste the one-time Sensor Enrollment Code generated in your TRAWIQ customer dashboard.\n\nThe code is used once to register this device. Its private device key is then saved in Windows Credential Manager.",
                 QLineEdit.EchoMode.Password,
             )
-            if accepted and key.strip():
+            if accepted and code.strip():
                 try:
-                    save_ingest_api_key(key)
+                    result = enroll_sensor(base_url, code, get_agent_identity())
+                    api_key = result.get("sensor_key", "")
+                    self.backend_status_label.setText("Backend: sensor enrolled — connecting...")
                 except Exception as error:
                     QMessageBox.warning(
-                        self, "Credential storage failed",
-                        f"Could not securely save the API key: {error}",
+                        self,
+                        "Sensor enrollment failed",
+                        f"{error}\n\nYou can retry by restarting TRAWIQ Sensor Agent.",
                     )
             else:
                 self.backend_status_label.setText(
-                    "Backend: local-only mode — no ingestion key configured"
+                    "Backend: local-only mode — no enrollment code configured"
                 )
 
         active_indexes = [
