@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from agent.backend_client import build_heartbeat_payload, get_backend_configuration
+from agent.backend_client import build_heartbeat_payload, get_backend_configuration, get_backend_credential_header
 
 
 def _identity():
@@ -64,11 +64,24 @@ class BackendHeartbeatTests(unittest.TestCase):
         self.assertIsNone(payload["last_packet_at"])
         self.assertEqual(payload["recent_packets"], [])
 
-    def test_backend_configuration_requires_both_values(self):
+    def test_backend_configuration_returns_default_url_without_key(self):
         with patch.dict(os.environ, {}, clear=True), patch(
             "agent.backend_client.get_saved_ingest_api_key", return_value=""
+        ), patch("agent.backend_client.get_saved_sensor_key", return_value=""):
+            self.assertEqual(
+                get_backend_configuration(),
+                ("https://trawiq-security.vercel.app", ""),
+            )
+
+    def test_device_credential_uses_sensor_header(self):
+        with patch.dict(os.environ, {"TRAWIQ_SENSOR_KEY": "device-key-value"}, clear=True):
+            self.assertEqual(get_backend_credential_header(), "X-TRAWIQ-SENSOR-KEY")
+
+    def test_legacy_credential_keeps_legacy_header(self):
+        with patch.dict(os.environ, {"TRAWIQ_INGEST_API_KEY": "legacy-key"}, clear=True), patch(
+            "agent.backend_client.get_saved_sensor_key", return_value=""
         ):
-            self.assertEqual(get_backend_configuration(), (None, None))
+            self.assertEqual(get_backend_credential_header(), "X-TRAWIQ-INGEST-KEY")
 
     def test_backend_configuration_rejects_public_http(self):
         with patch.dict(os.environ, {
