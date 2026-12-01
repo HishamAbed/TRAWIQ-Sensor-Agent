@@ -1,5 +1,5 @@
-
 import threading
+from collections import deque
 
 from capture.packet_capture import PacketCapture
 from monitoring.traffic_stats import TrafficStats
@@ -22,6 +22,8 @@ class LiveTrafficMonitor:
         self.analysis_interval = analysis_interval
 
         self.identity = get_agent_identity()
+        self.recent_packets = deque(maxlen=100)
+        self.packet_history_lock = threading.Lock()
 
         self.traffic_stats = TrafficStats(
             idle_timeout=idle_timeout
@@ -63,6 +65,9 @@ class LiveTrafficMonitor:
     def _handle_packet(self, packet):
         if not self.running:
             return
+
+        with self.packet_history_lock:
+            self.recent_packets.append(dict(packet))
 
         self.traffic_stats.process_packet(packet)
 
@@ -197,6 +202,9 @@ class LiveTrafficMonitor:
         with self.cleanup_lock:
             expired_count = self.expired_flows_count
 
+        with self.packet_history_lock:
+            recent_packets = list(self.recent_packets)
+
         return {
             "interface": self.interface,
             "capture_stats": self.packet_capture.get_stats(),
@@ -206,5 +214,6 @@ class LiveTrafficMonitor:
             "detection_status": self.detection_engine.get_status(),
             "security_events": self.get_events(),
             "stored_events_count": self.event_store.get_event_count(),
+            "recent_packets": recent_packets,
             "telemetry": self.get_telemetry()
         }

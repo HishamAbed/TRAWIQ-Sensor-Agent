@@ -92,6 +92,28 @@ def get_adapter_details():
     return adapters
 
 
+def get_default_route_interface_index():
+    """Return the Windows interface index used by the active IPv4 default route."""
+    command = (
+        "Get-NetRoute -DestinationPrefix '0.0.0.0/0' "
+        "| Where-Object { $_.State -eq 'Alive' } "
+        "| Sort-Object RouteMetric, InterfaceMetric "
+        "| Select-Object -First 1 -ExpandProperty InterfaceIndex"
+    )
+    try:
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", command],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            return int(result.stdout.strip().splitlines()[0])
+    except (subprocess.SubprocessError, OSError, ValueError):
+        pass
+    return None
+
+
 def discover_interfaces():
     """
     Discover physical and virtual network interfaces.
@@ -101,6 +123,7 @@ def discover_interfaces():
     interface_stats = psutil.net_if_stats()
 
     windows_adapters = get_adapter_details()
+    default_route_index = get_default_route_interface_index()
 
     discovered = []
 
@@ -146,6 +169,10 @@ def discover_interfaces():
             ),
             "interface_index": windows_info.get(
                 "interface_index"
+            ),
+            "default_route": (
+                default_route_index is not None
+                and windows_info.get("interface_index") == default_route_index
             )
         })
 
