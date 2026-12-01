@@ -94,7 +94,7 @@ class BackendHeartbeatTests(unittest.TestCase):
                 return False
 
             def read(self, _limit):
-                return b'{"sensor_id":"TRAWIQ-AGENT-123","sensor_key":"device-key-" + b"x" * 50}'
+                return b'{"sensor_id":"TRAWIQ-AGENT-123","sensor_key":"device-key-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}'
 
         with patch("agent.backend_client.urlopen", return_value=FakeResponse()) as open_url, patch(
             "agent.backend_client.save_sensor_key"
