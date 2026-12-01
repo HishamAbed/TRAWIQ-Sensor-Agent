@@ -23,15 +23,12 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
-[Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
-
 [Files]
 Source: "..\dist\TRAWIQ-Sensor-Agent\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
 Name: "{group}\TRAWIQ Sensor Agent"; Filename: "{app}\{#MyAppExeName}"
-Name: "{autodesktop}\TRAWIQ Sensor Agent"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autodesktop}\TRAWIQ Sensor Agent"; Filename: "{app}\{#MyAppExeName}"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch TRAWIQ Sensor Agent"; Flags: postinstall nowait skipifsilent
