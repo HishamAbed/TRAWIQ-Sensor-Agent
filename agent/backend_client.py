@@ -167,6 +167,7 @@ def build_heartbeat_payload(
             "dst_mac": packet.get("destination_mac"),
             "protocol": str(packet.get("protocol") or "OTHER").upper(),
             "length": max(0, int(packet.get("packet_size", 0))),
+            "layers": packet.get("layers") if isinstance(packet.get("layers"), dict) else {},
         })
 
     return {
