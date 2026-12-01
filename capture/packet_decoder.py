@@ -8,6 +8,7 @@ from scapy.layers.inet import IP, TCP, UDP, ICMP
 from scapy.layers.inet6 import IPv6
 from scapy.layers.l2 import ARP, Ether, Dot1Q
 from scapy.layers.dns import DNS, DNSQR
+from scapy.layers.http import HTTPRequest, HTTPResponse
 from scapy.packet import Raw
 
 
@@ -132,6 +133,39 @@ def decode_packet(packet, interface_name):
         except (AttributeError, TypeError, ValueError):
             pass
         layers["application"] = app
+
+    # Application dissectors expose protocol metadata, never request bodies or payloads.
+    app_protocols = []
+    known_lower_layers = {"Ether", "Dot1Q", "IP", "IPv6", "ARP", "TCP", "UDP", "ICMP", "Raw", "Padding"}
+    for layer_class in packet.layers():
+        layer_name = layer_class.__name__
+        if layer_name not in known_lower_layers and not layer_name.startswith("ICMPv6"):
+            app_protocols.append(layer_name)
+
+    if packet.haslayer(HTTPRequest):
+        request = packet[HTTPRequest]
+        layers["application"] = {
+            "name": "HTTP Request",
+            "method": _safe(request.Method),
+            "host": _safe(request.Host),
+            "path": _safe(request.Path),
+            "http_version": _safe(request.Http_Version),
+        }
+    elif packet.haslayer(HTTPResponse):
+        response = packet[HTTPResponse]
+        layers["application"] = {
+            "name": "HTTP Response",
+            "http_version": _safe(response.Http_Version),
+            "status_code": _safe(response.Status_Code),
+            "reason_phrase": _safe(response.Reason_Phrase),
+        }
+    elif app_protocols and "application" not in layers:
+        # This identifies TLS and other Scapy-dissected protocols without
+        # copying encrypted records, HTTP bodies, or arbitrary Raw payload.
+        layers["application"] = {
+            "name": app_protocols[0],
+            "decoded_protocols": app_protocols[:16],
+        }
 
     # Keep an ordered protocol list so the inspector can show every decoded layer.
     layers["protocol_stack"] = [layer.__name__ for layer in packet.layers()]
