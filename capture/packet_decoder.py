@@ -17,7 +17,7 @@ def _safe(value):
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     if isinstance(value, bytes):
-        return value.hex()[:256]
+        return value.decode("utf-8", errors="replace").rstrip(chr(0))[:256]
     if isinstance(value, (list, tuple)):
         return [_safe(item) for item in value[:32]]
     return str(value)[:256]
