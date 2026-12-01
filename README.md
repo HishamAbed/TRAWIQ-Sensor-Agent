@@ -24,7 +24,9 @@ The agent discovers available network interfaces, captures packets from a select
 The standalone agent communicates with the existing TRAWIQ Security API. It uses:
 
 - `POST /api/v1/sensors/heartbeat`
-- Enrollment: `POST /api/v1/sensors/enroll` using a short-lived, one-time customer code\n- Device heartbeat header: `X-TRAWIQ-SENSOR-KEY` (unique per sensor)\n- Legacy demo installations may still use `X-TRAWIQ-INGEST-KEY` for the legacy workspace only
+- Enrollment: `POST /api/v1/sensors/enroll` using a short-lived, one-time customer code
+- Device heartbeat header: `X-TRAWIQ-SENSOR-KEY` (unique per sensor)
+- Legacy demo installations may still use `X-TRAWIQ-INGEST-KEY` for the legacy workspace only
 - JSON heartbeat schema documented in the main repository at `backend/docs/API_CONTRACTS.md`.
 
 The agent uses `https://trawiq-security.vercel.app` by default; this is the existing TRAWIQ Security deployment and does not require changing hosting. On first launch, a new installation asks for a one-time Sensor Enrollment Code generated after the customer signs in to the TRAWIQ dashboard. The agent exchanges it for a unique device credential and stores that credential in the current Windows user credential vault. The enrollment code expires and can be used once only. Legacy demo installs can continue using `TRAWIQ_INGEST_API_KEY`; new customer installs should use enrollment. For local development, `TRAWIQ_BACKEND_URL` and `TRAWIQ_SENSOR_KEY` may override the defaults.
