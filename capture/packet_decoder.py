@@ -3,7 +3,6 @@
 The decoder records structured protocol fields, never application payload bytes.
 """
 from datetime import datetime, timezone
-import socket
 from scapy.layers.inet import IP, TCP, UDP, ICMP
 from scapy.layers.inet6 import IPv6
 from scapy.layers.l2 import ARP, Ether, Dot1Q
@@ -64,7 +63,7 @@ def decode_packet(packet, interface_name):
     elif packet.haslayer(IP):
         ip = packet[IP]
         src_ip, dst_ip = str(ip.src), str(ip.dst)
-        protocol = socket.getprotobynumber(int(ip.proto)).upper() if int(ip.proto) in range(256) else f"IP/{int(ip.proto)}"
+        protocol = {1: "ICMP", 6: "TCP", 17: "UDP", 41: "IPV6", 47: "GRE", 50: "ESP", 51: "AH", 58: "ICMPV6", 89: "OSPF", 132: "SCTP"}.get(int(ip.proto), f"IP/{int(ip.proto)}")
         layers["network"] = {
             "name": "IPv4", "version": int(ip.version),
             "header_length": int(ip.ihl or 0) * 4,
