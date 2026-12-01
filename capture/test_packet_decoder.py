@@ -9,10 +9,16 @@ from scapy.packet import Raw
 from capture.packet_decoder import decode_packet
 
 
+def test_ether():
+    # Explicit MAC addresses prevent Scapy from resolving the CI runner's
+    # default network interface while serializing synthetic test packets.
+    return Ether(src="00:11:22:33:44:55", dst="aa:bb:cc:dd:ee:ff")
+
+
 class PacketDecoderTests(unittest.TestCase):
     def test_tcp_packet_has_wireshark_style_header_tree_without_payload(self):
         packet = (
-            Ether(src="00:11:22:33:44:55", dst="aa:bb:cc:dd:ee:ff")
+            test_ether()
             / IP(src="192.168.1.10", dst="1.1.1.1", ttl=47)
             / TCP(sport=51515, dport=443, flags="PA", seq=123, ack=456)
             / Raw(load=b"DO-NOT-CAPTURE-APPLICATION-PAYLOAD")
@@ -29,7 +35,7 @@ class PacketDecoderTests(unittest.TestCase):
 
     def test_dns_udp_packet_has_application_layer(self):
         packet = (
-            Ether()
+            test_ether()
             / IP(src="192.168.1.10", dst="8.8.8.8")
             / UDP(sport=53000, dport=53)
             / DNS(rd=1, qd=DNSQR(qname="example.com"))
@@ -42,7 +48,7 @@ class PacketDecoderTests(unittest.TestCase):
 
     def test_arp_and_vlan_packets_are_not_discarded(self):
         packet = (
-            Ether()
+            test_ether()
             / Dot1Q(vlan=42, dei=1)
             / ARP(op=1, psrc="192.168.1.1", pdst="192.168.1.20")
         )
@@ -53,7 +59,7 @@ class PacketDecoderTests(unittest.TestCase):
         self.assertEqual(decoded["layers"]["network"]["operation"], 1)
 
     def test_ipv6_udp_packet_is_decoded(self):
-        packet = Ether() / IPv6(
+        packet = test_ether() / IPv6(
             src="2001:db8::1", dst="2001:db8::2", hlim=32
         ) / UDP(sport=1234, dport=5353)
         decoded = decode_packet(packet, "Wi-Fi")
