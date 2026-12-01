@@ -22,6 +22,8 @@ HEARTBEAT_INTERVAL_SECONDS = 2.0
 REQUEST_TIMEOUT_SECONDS = 4.0
 KEYRING_SERVICE = "TRAWIQ Sensor Agent"
 KEYRING_ACCOUNT = "ingest-api-key"
+SENSOR_KEYRING_ACCOUNT = "sensor-device-key"
+ENROLL_PATH = "/api/v1/sensors/enroll"
 
 
 def save_ingest_api_key(api_key):
@@ -30,6 +32,59 @@ def save_ingest_api_key(api_key):
     if len(value) < 32:
         raise ValueError("The ingestion key looks too short. Check the value and try again.")
     keyring.set_password(KEYRING_SERVICE, KEYRING_ACCOUNT, value)
+
+
+def save_sensor_key(sensor_key):
+    """Store a per-device credential in the current user's credential vault."""
+    value = str(sensor_key or "").strip()
+    if len(value) < 40:
+        raise ValueError("The sensor credential is invalid or incomplete.")
+    keyring.set_password(KEYRING_SERVICE, SENSOR_KEYRING_ACCOUNT, value)
+
+
+def get_saved_sensor_key():
+    """Read the per-device credential from the OS credential vault."""
+    try:
+        return keyring.get_password(KEYRING_SERVICE, SENSOR_KEYRING_ACCOUNT) or ""
+    except Exception:
+        return ""
+
+
+def get_sensor_key():
+    return os.environ.get("TRAWIQ_SENSOR_KEY", "").strip() or get_saved_sensor_key().strip()
+
+
+def get_backend_credential_header():
+    return "X-TRAWIQ-SENSOR-KEY" if get_sensor_key() else "X-TRAWIQ-INGEST-KEY"
+
+
+def enroll_sensor(base_url, enrollment_code, identity):
+    """Exchange a one-time enrollment code for a unique per-device credential."""
+    code = str(enrollment_code or "").strip()
+    if not code:
+        raise ValueError("Enter the one-time enrollment code from your TRAWIQ dashboard.")
+    payload = {
+        "enrollment_code": code,
+        "sensor_id": str(identity["agent_id"])[:128],
+        "hostname": str(identity["hostname"])[:255],
+    }
+    request = Request(
+        base_url.rstrip("/") + ENROLL_PATH,
+        data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            result = json.loads(response.read(4096).decode("utf-8"))
+    except HTTPError as error:
+        detail = error.read(2048).decode("utf-8", errors="replace")
+        raise RuntimeError(f"Sensor enrollment failed (HTTP {error.code}): {detail}") from error
+    sensor_key = result.get("sensor_key")
+    if not sensor_key:
+        raise RuntimeError("The backend did not return a sensor credential.")
+    save_sensor_key(sensor_key)
+    return result
 
 
 def get_saved_ingest_api_key():
@@ -43,9 +98,9 @@ def get_saved_ingest_api_key():
 def get_backend_configuration():
     """Read and validate backend URL and ingestion key from the environment."""
     base_url = os.environ.get("TRAWIQ_BACKEND_URL", "https://trawiq-security.vercel.app").strip().rstrip("/")
-    api_key = os.environ.get("TRAWIQ_INGEST_API_KEY", "").strip() or get_saved_ingest_api_key().strip()
+    api_key = get_sensor_key() or os.environ.get("TRAWIQ_INGEST_API_KEY", "").strip() or get_saved_ingest_api_key().strip()
 
-    if not base_url or not api_key:
+    if not base_url:
         return None, None
 
     parsed = urlparse(base_url)
@@ -149,7 +204,7 @@ class BackendTelemetryPublisher:
         self.base_url, self.api_key = get_backend_configuration()
         if not self.base_url or not self.api_key:
             raise ValueError(
-                "Set TRAWIQ_BACKEND_URL and TRAWIQ_INGEST_API_KEY before starting."
+                "Set TRAWIQ_BACKEND_URL and enroll this sensor, or configure a legacy ingestion key."
             )
 
         self._stop_event = threading.Event()
@@ -228,7 +283,7 @@ class BackendTelemetryPublisher:
             headers={
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "X-TRAWIQ-INGEST-KEY": self.api_key,
+                get_backend_credential_header(): self.api_key,
             },
             method="POST",
         )
