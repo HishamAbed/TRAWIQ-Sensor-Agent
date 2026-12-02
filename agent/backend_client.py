@@ -332,73 +332,57 @@ class BackendTelemetryPublisher:
                 self._last_error = f"Final heartbeat failed: {str(error)[:250]}"
 
 
-# Browser-assisted pairing: the authenticated dashboard sends a short-lived code
-# to this process over a loopback-only callback.
-import hmac
+# Browser-assisted pairing via authenticated dashboard and server-side polling.
 import secrets
+import time
 import webbrowser
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlencode
 
 
-def enroll_sensor_via_browser(base_url, identity, timeout_seconds=150):
-    """Pair to the account active in the user's browser without manual code entry."""
-    received = {"code": None}
-    state = secrets.token_urlsafe(32)
-    expected_origin = "https://trawiq-security.vercel.app"
-
-    class PairingHandler(BaseHTTPRequestHandler):
-        def log_message(self, *_args):
-            return
-
-        def _cors(self):
-            if self.headers.get("Origin", "") == expected_origin:
-                self.send_header("Access-Control-Allow-Origin", expected_origin)
-                self.send_header("Vary", "Origin")
-                self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
-                self.send_header("Access-Control-Allow-Headers", "Content-Type")
-
-        def do_OPTIONS(self):
-            self.send_response(204)
-            self._cors()
-            self.end_headers()
-
-        def do_POST(self):
-            from urllib.parse import urlparse, parse_qs
-            supplied_state = parse_qs(urlparse(self.path).query).get("state", [""])[0]
-            if self.headers.get("Origin", "") != expected_origin or not hmac.compare_digest(supplied_state, state):
-                self.send_response(403)
-                self.end_headers()
-                return
-            try:
-                length = min(int(self.headers.get("Content-Length", "0")), 4096)
-                payload = json.loads(self.rfile.read(length).decode("utf-8"))
-                code = str(payload.get("enrollment_code", "")).strip()
-                if not 20 <= len(code) <= 256:
-                    raise ValueError("Invalid enrollment code")
-                received["code"] = code
-                self.send_response(200)
-                self._cors()
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(b'{"received":true}')
-            except Exception:
-                self.send_response(400)
-                self.end_headers()
-
-    server = HTTPServer(("127.0.0.1", 0), PairingHandler)
-    server.timeout = 1
-    query = urlencode({"sensor_pair_port": server.server_address[1], "sensor_pair_state": state})
-    pairing_url = base_url.rstrip("/") + "/dashboard?" + query
+def enroll_sensor_via_browser(base_url, identity, timeout_seconds=180):
+    """Open the signed-in dashboard, then poll securely until it authorizes this device."""
+    start_payload = {
+        "sensor_id": str(identity["agent_id"])[:128],
+        "hostname": str(identity["hostname"])[:255],
+    }
+    start_request = Request(
+        base_url.rstrip("/") + "/api/v1/sensors/pairing/start",
+        data=json.dumps(start_payload, separators=(",", ":")).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
     try:
-        if not webbrowser.open(pairing_url):
-            raise RuntimeError("Could not open the TRAWIQ dashboard in your browser.")
-        import time
-        deadline = time.monotonic() + timeout_seconds
-        while received["code"] is None and time.monotonic() < deadline:
-            server.handle_request()
-        if received["code"] is None:
-            raise TimeoutError("Browser pairing timed out. Sign in to TRAWIQ in your browser and restart the agent.")
-        return enroll_sensor(base_url, received["code"], identity)
-    finally:
-        server.server_close()
+        with urlopen(start_request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            pairing = json.loads(response.read(4096).decode("utf-8"))
+    except HTTPError as error:
+        detail = error.read(2048).decode("utf-8", errors="replace")
+        raise RuntimeError(f"Could not start automatic pairing (HTTP {error.code}): {detail}") from error
+
+    pairing_id = str(pairing.get("pairing_id", ""))
+    poll_secret = str(pairing.get("poll_secret", ""))
+    if not pairing_id or len(poll_secret) < 32:
+        raise RuntimeError("The backend returned an invalid pairing session.")
+    query = urlencode({"sensor_pair_id": pairing_id, "sensor_pair_secret": poll_secret})
+    dashboard_url = base_url.rstrip("/") + "/dashboard?" + query
+    webbrowser.open(dashboard_url)
+
+    poll_url = base_url.rstrip("/") + "/api/v1/sensors/pairing/" + pairing_id + "/poll"
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        poll_request = Request(
+            poll_url,
+            data=json.dumps({"poll_secret": poll_secret}, separators=(",", ":")).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(poll_request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+                result = json.loads(response.read(4096).decode("utf-8"))
+        except HTTPError as error:
+            detail = error.read(2048).decode("utf-8", errors="replace")
+            raise RuntimeError(f"Automatic pairing failed (HTTP {error.code}): {detail}") from error
+        if result.get("status") == "authorized":
+            code = result.get("enrollment_code", "")
+            return enroll_sensor(base_url, code, identity)
+        time.sleep(2)
+    raise TimeoutError("Pairing timed out. Sign in to TRAWIQ in the browser and restart the Sensor Agent.")
