@@ -330,3 +330,59 @@ class BackendTelemetryPublisher:
         except Exception as error:
             with self._lock:
                 self._last_error = f"Final heartbeat failed: {str(error)[:250]}"
+
+
+# Browser-assisted pairing via authenticated dashboard and server-side polling.
+import secrets
+import time
+import webbrowser
+from urllib.parse import urlencode
+
+
+def enroll_sensor_via_browser(base_url, identity, timeout_seconds=180):
+    """Open the signed-in dashboard, then poll securely until it authorizes this device."""
+    start_payload = {
+        "sensor_id": str(identity["agent_id"])[:128],
+        "hostname": str(identity["hostname"])[:255],
+    }
+    start_request = Request(
+        base_url.rstrip("/") + "/api/v1/sensors/pairing/start",
+        data=json.dumps(start_payload, separators=(",", ":")).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(start_request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            pairing = json.loads(response.read(4096).decode("utf-8"))
+    except HTTPError as error:
+        detail = error.read(2048).decode("utf-8", errors="replace")
+        raise RuntimeError(f"Could not start automatic pairing (HTTP {error.code}): {detail}") from error
+
+    pairing_id = str(pairing.get("pairing_id", ""))
+    poll_secret = str(pairing.get("poll_secret", ""))
+    if not pairing_id or len(poll_secret) < 32:
+        raise RuntimeError("The backend returned an invalid pairing session.")
+    query = urlencode({"sensor_pair_id": pairing_id, "sensor_pair_secret": poll_secret})
+    dashboard_url = base_url.rstrip("/") + "/dashboard?" + query
+    webbrowser.open(dashboard_url)
+
+    poll_url = base_url.rstrip("/") + "/api/v1/sensors/pairing/" + pairing_id + "/poll"
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        poll_request = Request(
+            poll_url,
+            data=json.dumps({"poll_secret": poll_secret}, separators=(",", ":")).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(poll_request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+                result = json.loads(response.read(4096).decode("utf-8"))
+        except HTTPError as error:
+            detail = error.read(2048).decode("utf-8", errors="replace")
+            raise RuntimeError(f"Automatic pairing failed (HTTP {error.code}): {detail}") from error
+        if result.get("status") == "authorized":
+            code = result.get("enrollment_code", "")
+            return enroll_sensor(base_url, code, identity)
+        time.sleep(2)
+    raise TimeoutError("Pairing timed out. Sign in to TRAWIQ in the browser and restart the Sensor Agent.")
