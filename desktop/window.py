@@ -4,11 +4,11 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
     QMainWindow, QMessageBox, QPushButton, QLineEdit, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget, QInputDialog
+    QTableWidgetItem, QVBoxLayout, QWidget
 )
 
 from agent.backend_client import (
-    BackendTelemetryPublisher, get_backend_configuration, enroll_sensor
+    BackendTelemetryPublisher, get_backend_configuration, enroll_sensor_via_browser
 )
 from agent.identity import get_agent_identity
 from capture.interfaces import discover_interfaces
@@ -180,26 +180,16 @@ class AgentWindow(QMainWindow):
 
         base_url, api_key = get_backend_configuration()
         if not api_key:
-            code, accepted = QInputDialog.getText(
-                self,
-                "Connect to TRAWIQ Security",
-                "Paste the one-time Sensor Enrollment Code generated in your TRAWIQ customer dashboard.\n\nThe code is used once to register this device. Its private device key is then saved in Windows Credential Manager.",
-                QLineEdit.EchoMode.Password,
-            )
-            if accepted and code.strip():
-                try:
-                    result = enroll_sensor(base_url, code, get_agent_identity())
-                    api_key = result.get("sensor_key", "")
-                    self.backend_status_label.setText("Backend: sensor enrolled — connecting...")
-                except Exception as error:
-                    QMessageBox.warning(
-                        self,
-                        "Sensor enrollment failed",
-                        f"{error}\n\nYou can retry by restarting TRAWIQ Sensor Agent.",
-                    )
-            else:
-                self.backend_status_label.setText(
-                    "Backend: local-only mode — no enrollment code configured"
+            self.backend_status_label.setText("Backend: opening TRAWIQ to pair this device...")
+            try:
+                result = enroll_sensor_via_browser(base_url, get_agent_identity())
+                api_key = result.get("sensor_key", "")
+                self.backend_status_label.setText("Backend: paired to your TRAWIQ account — connecting...")
+            except Exception as error:
+                self.backend_status_label.setText("Backend: local-only — browser pairing is required")
+                QMessageBox.information(
+                    self, "Connect to TRAWIQ Security",
+                    f"The agent can monitor locally, but cloud reporting needs you to sign in to TRAWIQ in the browser.\n\n{error}",
                 )
 
         active_indexes = [
@@ -232,18 +222,8 @@ class AgentWindow(QMainWindow):
         if not base_url:
             QMessageBox.warning(self, "Backend unavailable", "Check TRAWIQ_BACKEND_URL first.")
             return
-        code, accepted = QInputDialog.getText(
-            self,
-            "Re-enroll TRAWIQ Sensor",
-            "Paste a new one-time enrollment code from your customer dashboard.",
-            QLineEdit.EchoMode.Password,
-        )
-        if not accepted or not code.strip():
-            return
         try:
-            enroll_sensor(base_url, code, get_agent_identity())
-            self.backend_status_label.setText("Backend: new device credential saved — start monitoring to reconnect")
-            QMessageBox.information(self, "Sensor re-enrolled", "A new device credential was saved securely.")
+            enroll_sensor_via_browser(base_url, get_agent_identity())
         except Exception as error:
             QMessageBox.warning(self, "Re-enrollment failed", str(error))
 
