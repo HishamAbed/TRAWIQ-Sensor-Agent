@@ -25,12 +25,12 @@ The agent discovers available network interfaces, captures packets from a select
 The standalone agent communicates with the existing TRAWIQ Security API. It uses:
 
 - `POST /api/v1/sensors/heartbeat`
-- Enrollment: `POST /api/v1/sensors/enroll` using a short-lived, one-time customer code
+- Automatic browser-assisted enrollment: the Agent creates a short-lived pairing request, opens the TRAWIQ dashboard, and waits for the signed-in customer session to authorize it. It then exchanges a one-time internal enrollment token for a per-device key.
 - Device heartbeat header: `X-TRAWIQ-SENSOR-KEY` (unique per sensor)
 - Legacy demo installations may still use `X-TRAWIQ-INGEST-KEY` for the legacy workspace only
 - JSON heartbeat schema documented in the main repository at `backend/docs/API_CONTRACTS.md`.
 
-The agent uses `https://trawiq-security.vercel.app` by default; this is the existing TRAWIQ Security deployment and does not require changing hosting. On first launch, a new installation asks for a one-time Sensor Enrollment Code generated after the customer signs in to the TRAWIQ dashboard. The agent exchanges it for a unique device credential and stores that credential in the current Windows user credential vault. The enrollment code expires and can be used once only. The desktop app includes a Re-enroll sensor control for replacing a revoked or lost device key (stop monitoring first). Legacy demo installs can continue using `TRAWIQ_INGEST_API_KEY`; new customer installs should use enrollment. For local development, `TRAWIQ_BACKEND_URL` and `TRAWIQ_SENSOR_KEY` may override the defaults.
+The agent uses `https://trawiq-security.vercel.app` by default; this is the existing TRAWIQ Security deployment and does not require changing hosting. On first launch, the Agent opens the TRAWIQ dashboard in the default browser. If the customer is already signed in, the dashboard automatically authorizes the pending device pairing; no API key or enrollment code needs to be copied or entered. The Agent polls the backend over HTTPS, exchanges the short-lived one-time enrollment token for a unique per-device credential, and stores that credential in the current Windows user credential vault. The customer must sign in to TRAWIQ in the browser opened by the Agent if no active session exists. The desktop app includes a Re-enroll sensor control for replacing a revoked or lost device key (stop monitoring first). Legacy demo installs can continue using `TRAWIQ_INGEST_API_KEY`. For local development, `TRAWIQ_BACKEND_URL` and `TRAWIQ_SENSOR_KEY` may override the defaults.
 
 The backend URL must use HTTPS. HTTP is accepted only for local development on localhost / 127.0.0.1. The agent sends a heartbeat every two seconds while monitoring and a final `stopped` heartbeat when monitoring stops. The heartbeat includes the persistent Agent ID, hostname, adapter inventory, capture state, packet/byte counters, rates, and up to 100 recent packet summaries with decoded layer fields (Frame, Ethernet/VLAN, IPv4/IPv6/ARP, TCP/UDP/ICMP, DNS/HTTP and detected application protocols). Network errors do not stop packet capture; the publisher retries on the next heartbeat interval.
 
@@ -86,7 +86,7 @@ python -m monitoring.test_event_integration
 python -m capture.test_capture
 ```
 
-Live packet-capture validation requires a Windows machine with Npcap and suitable permissions. End-to-end backend validation additionally requires the deployed backend URL and a valid ingestion key.
+Live packet-capture validation requires a Windows machine with Npcap and suitable permissions. End-to-end backend validation requires the deployed backend URL, a signed-in TRAWIQ customer browser session, and a database migrated to the latest Alembic revision.
 
 ## Project structure
 
@@ -100,7 +100,7 @@ Live packet-capture validation requires a Windows machine with Npcap and suitabl
 
 ## Project status
 
-The desktop runtime and initial backend heartbeat integration are implemented on `agent/runtime-integration`. Windows service deployment, IPv6 capture, hosted production migration, and full end-to-end validation against the hosted backend remain future work.
+The desktop runtime includes automatic browser-assisted account pairing and per-device credential storage. Windows service deployment, IPv6 capture, production database migration, and full end-to-end validation against the hosted backend remain to be completed.
 
 ## License
 
