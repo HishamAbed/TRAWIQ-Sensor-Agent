@@ -38,6 +38,7 @@ class PacketDecoderTests(unittest.TestCase):
         self.assertEqual(decoded["protocol"], "UDP")
         self.assertEqual(decoded["layers"]["transport"]["destination_port"], 53)
         self.assertEqual(decoded["layers"]["application"]["name"], "DNS")
+        self.assertEqual(decoded["layers"]["application"]["question_count"], 1)
         self.assertEqual(decoded["layers"]["application"]["query_name"], "example.com")
 
     def test_arp_and_vlan_packets_are_not_discarded(self):
