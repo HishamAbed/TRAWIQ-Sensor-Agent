@@ -18,6 +18,8 @@ from urllib.request import Request, urlopen
 
 
 HEARTBEAT_PATH = "/api/v1/sensors/heartbeat"
+FLOW_INGEST_PATH = "/api/v1/flows"
+RULE_DETECTION_PATH = "/api/v1/detections/rules"
 HEARTBEAT_INTERVAL_SECONDS = 2.0
 REQUEST_TIMEOUT_SECONDS = 4.0
 KEYRING_SERVICE = "TRAWIQ Sensor Agent"
@@ -217,6 +219,9 @@ class BackendTelemetryPublisher:
         self._previous_bytes = 0
         self._previous_time = None
         self._last_packet_timestamp = None
+        self._sent_flow_ids = set()
+        self._sent_event_ids = set()
+        self._last_telemetry_error = None
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -241,8 +246,130 @@ class BackendTelemetryPublisher:
                 "online": self._last_success_at is not None and self._last_error is None,
                 "last_success_at": self._last_success_at,
                 "error": self._last_error,
+                "telemetry_error": self._last_telemetry_error,
                 "thread_alive": bool(self._thread and self._thread.is_alive()),
             }
+
+    def _post_ingest(self, path, payload):
+        """Send one authenticated ingestion batch to the backend."""
+        request = Request(
+            self.base_url + path,
+            data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                get_backend_credential_header(): self.api_key,
+            },
+            method="POST",
+        )
+        with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+            if response.status < 200 or response.status >= 300:
+                raise RuntimeError(f"Backend returned HTTP {response.status} for {path}.")
+            raw = response.read(8192).decode("utf-8", errors="replace")
+            return json.loads(raw) if raw else {}
+
+    @staticmethod
+    def _endpoint_parts(value):
+        endpoint = value if isinstance(value, dict) else {}
+        return endpoint.get("ip"), int(endpoint.get("port") or 0)
+
+    def _send_rule_telemetry(self, snapshot):
+        """Ingest normalized flows first, then their rule events, idempotently."""
+        flows = snapshot.get("flows", [])
+        flow_records = []
+        available_flow_ids = set()
+
+        for flow in flows:
+            if not isinstance(flow, dict) or not flow.get("flow_id"):
+                continue
+            flow_id = str(flow["flow_id"])[:128]
+            available_flow_ids.add(flow_id)
+            if flow_id in self._sent_flow_ids:
+                continue
+
+            endpoint_a = flow.get("endpoint_a", {})
+            endpoint_b = flow.get("endpoint_b", {})
+            src_ip, src_port = self._endpoint_parts(endpoint_a)
+            dst_ip, dst_port = self._endpoint_parts(endpoint_b)
+            if not src_ip or not dst_ip:
+                continue
+
+            flow_records.append({
+                "external_flow_id": flow_id,
+                "src_ip": src_ip,
+                "dst_ip": dst_ip,
+                "src_port": src_port,
+                "dst_port": dst_port,
+                "protocol": str(flow.get("protocol") or "OTHER").upper(),
+                "first_seen": flow["first_seen"],
+                "last_seen": flow["last_seen"],
+                "packet_count": max(0, int(flow.get("total_packets", 0))),
+                "byte_count": max(0, int(flow.get("total_bytes", 0))),
+                "metadata": {
+                    "sensor_flow_id": flow_id,
+                    "duration_seconds": float(flow.get("duration_seconds", 0)),
+                    "packets_per_second": float(flow.get("packets_per_second", 0)),
+                    "bytes_per_second": float(flow.get("bytes_per_second", 0)),
+                    "agent_id": str(self.identity.get("agent_id", "")),
+                },
+            })
+
+        if flow_records:
+            self._post_ingest(FLOW_INGEST_PATH, {"flows": flow_records})
+            self._sent_flow_ids.update(
+                record["external_flow_id"] for record in flow_records
+            )
+
+        events = snapshot.get("security_events", [])
+        event_records = []
+        for event in events:
+            if not isinstance(event, dict) or not event.get("event_id"):
+                continue
+            event_id = str(event["event_id"])[:128]
+            if event_id in self._sent_event_ids:
+                continue
+
+            flow_id = str(event.get("flow_id") or "")[:128]
+            # Do not send an event until its referenced flow is persisted.
+            if not flow_id or flow_id not in self._sent_flow_ids:
+                continue
+
+            src_ip, src_port = self._endpoint_parts(event.get("source"))
+            dst_ip, dst_port = self._endpoint_parts(event.get("destination"))
+            classification = event.get("classification", {})
+            metrics = event.get("metrics", {})
+            rule_id = str(event.get("rule_id") or "UNKNOWN_RULE")[:128]
+
+            event_records.append({
+                "external_event_id": event_id,
+                "external_flow_id": flow_id,
+                "rule_id": rule_id,
+                "rule_name": str(event.get("title") or rule_id)[:255],
+                "attack_type": str(event.get("title") or rule_id)[:128],
+                "severity": str(event.get("severity") or "medium").lower(),
+                "classification_result": "rule_match",
+                "is_attack": True,
+                "src_ip": src_ip,
+                "dst_ip": dst_ip,
+                "src_port": src_port,
+                "dst_port": dst_port,
+                "protocol": str(event.get("protocol") or "OTHER").upper(),
+                "detected_at": event.get("timestamp"),
+                "description": str(event.get("description") or "")[:2000],
+                "evidence": {
+                    "event_type": event.get("event_type"),
+                    "classification": classification,
+                    "metrics": metrics,
+                    "agent": event.get("agent", {}),
+                    "sensor_event_id": event_id,
+                },
+            })
+
+        if event_records:
+            self._post_ingest(RULE_DETECTION_PATH, {"events": event_records})
+            self._sent_event_ids.update(
+                record["external_event_id"] for record in event_records
+            )
 
     def _send_heartbeat(self, capture_state):
         snapshot = self.snapshot_provider()
@@ -293,6 +420,19 @@ class BackendTelemetryPublisher:
             if response.status < 200 or response.status >= 300:
                 raise RuntimeError(f"Backend returned HTTP {response.status}.")
             response.read(4096)
+
+        # Heartbeat remains independent: a rule-ingestion failure must not
+        # prevent the sensor from reporting that packet capture is online.
+        try:
+            self._send_rule_telemetry(snapshot)
+            with self._lock:
+                self._last_telemetry_error = None
+        except (HTTPError, URLError, TimeoutError, OSError, ValueError, RuntimeError) as error:
+            with self._lock:
+                self._last_telemetry_error = str(error)[:300]
+        except Exception:
+            with self._lock:
+                self._last_telemetry_error = "Unexpected rule telemetry error."
 
         self._previous_packets = packets
         self._previous_bytes = byte_count
