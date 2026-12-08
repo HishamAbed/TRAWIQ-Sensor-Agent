@@ -4,7 +4,11 @@ import os
 import unittest
 from unittest.mock import patch
 
-from agent.backend_client import (\n    BackendTelemetryPublisher, FLOW_INGEST_PATH, RULE_DETECTION_PATH,\n    build_heartbeat_payload, get_backend_configuration,\n    get_backend_credential_header, enroll_sensor,\n)
+from agent.backend_client import (
+    BackendTelemetryPublisher, FLOW_INGEST_PATH, RULE_DETECTION_PATH,
+    build_heartbeat_payload, get_backend_configuration,
+    get_backend_credential_header, enroll_sensor,
+)
 
 
 def _identity():
