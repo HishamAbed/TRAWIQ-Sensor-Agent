@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from scapy.layers.inet import IP, TCP, UDP, ICMP
 from scapy.layers.inet6 import IPv6
 from scapy.layers.l2 import ARP, Ether, Dot1Q
-from scapy.layers.dns import DNS, DNSQR
+from scapy.layers.dns import DNS
 from scapy.layers.http import HTTPRequest, HTTPResponse
 from scapy.packet import Raw
 
@@ -127,10 +127,16 @@ def decode_packet(packet, interface_name):
             "additional_count": int(dns.arcount or 0),
         }
         try:
-            if dns.qd and isinstance(dns.qd, DNSQR):
-                app["query_name"] = dns.qd.qname.decode("utf-8", errors="replace").rstrip(".")
-                app["query_type"] = int(dns.qd.qtype)
-                app["query_class"] = int(dns.qd.qclass)
+            question = dns.qd
+            if isinstance(question, (list, tuple)):
+                question = question[0] if question else None
+            query_name = getattr(question, "qname", None)
+            if query_name is not None:
+                if isinstance(query_name, bytes):
+                    query_name = query_name.decode("utf-8", errors="replace")
+                app["query_name"] = str(query_name).rstrip(".")
+                app["query_type"] = int(getattr(question, "qtype", 0) or 0)
+                app["query_class"] = int(getattr(question, "qclass", 0) or 0)
         except (AttributeError, TypeError, ValueError):
             pass
         layers["application"] = app
