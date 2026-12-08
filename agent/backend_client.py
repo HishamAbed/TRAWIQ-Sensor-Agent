@@ -277,13 +277,11 @@ class BackendTelemetryPublisher:
         """Ingest normalized flows first, then their rule events, idempotently."""
         flows = snapshot.get("flows", [])
         flow_records = []
-        available_flow_ids = set()
 
         for flow in flows:
             if not isinstance(flow, dict) or not flow.get("flow_id"):
                 continue
             flow_id = str(flow["flow_id"])[:128]
-            available_flow_ids.add(flow_id)
             if flow_id in self._sent_flow_ids:
                 continue
 
