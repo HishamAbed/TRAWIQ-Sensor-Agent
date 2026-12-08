@@ -120,9 +120,11 @@ def decode_packet(packet, interface_name):
             "response": bool(dns.qr), "opcode": int(dns.opcode),
             "authoritative": bool(dns.aa), "truncated": bool(dns.tc),
             "recursion_desired": bool(dns.rd), "recursion_available": bool(dns.ra),
-            "response_code": int(dns.rcode), "question_count": int(dns.qdcount),
-            "answer_count": int(dns.ancount), "authority_count": int(dns.nscount),
-            "additional_count": int(dns.arcount),
+            "response_code": int(dns.rcode or 0),
+            "question_count": int(dns.qdcount or (1 if dns.qd else 0)),
+            "answer_count": int(dns.ancount or 0),
+            "authority_count": int(dns.nscount or 0),
+            "additional_count": int(dns.arcount or 0),
         }
         try:
             if dns.qd and isinstance(dns.qd, DNSQR):
