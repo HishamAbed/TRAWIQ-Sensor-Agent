@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - agent/runtime-integration
+      - feature/sensor-rule-alert-ingestion-runtime
   pull_request:
     branches:
       - main
@@ -29,3 +30,5 @@ jobs:
         run: python -m capture.test_packet_decoder
       - name: Test backend enrollment and heartbeat client
         run: python -m agent.test_backend_client
+      - name: Test unique network flow identity
+        run: python -m unittest monitoring.test_flow_identity -v
