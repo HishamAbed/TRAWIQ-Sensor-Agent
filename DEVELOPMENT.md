@@ -1,31 +1,80 @@
-# Development Notes
+# Development Guide
 
-## Current milestone
+## Project role
 
-Complete and validate the standalone Windows sensor agent runtime and its initial integration with the main TRAWIQ Security backend.
+TRAWIQ Sensor Agent is a standalone Windows desktop sensor for the [TRAWIQ Security platform](https://trawiq-security.vercel.app/). Keep this repository independently buildable and maintain the backend contract in the main repository:
 
-## Runtime checklist
+https://github.com/HishamAbed/trawiq-security/blob/main/backend/docs/API_CONTRACTS.md
 
-- [x] Provide a desktop application entry point.
-- [x] Connect interface selection to live packet capture.
-- [x] Display live traffic statistics and recent security events.
-- [x] Report capture errors clearly and stop capture cleanly.
-- [x] Generate a persistent Agent ID.
-- [x] Implement the first TRAWIQ Security v1 heartbeat client.
-- [x] Send adapter inventory, capture status, packet counters, rates, and packet-header summaries.
-- [ ] Validate end-to-end against the deployed backend on a separate Windows machine.
-- [ ] Rebuild and test the installer after backend integration changes.
-- [ ] Implement Windows Service support.
-- [ ] Implement IPv6 capture.
+The Agent is responsible for local adapter discovery, packet capture/decoding, flow statistics, basic rule-based anomaly detection, local event persistence, and authenticated sensor telemetry. The main TRAWIQ backend remains responsible for customer accounts, sensor authorization, persistence, and dashboard delivery.
 
-## Integration boundary
+## Current integration
 
-The standalone agent remains a separate project. It communicates with the existing backend contract in `HishamAbed/trawiq-security/backend/docs/API_CONTRACTS.md` using `POST /api/v1/sensors/heartbeat` and the `X-TRAWIQ-INGEST-KEY` header. Do not duplicate backend APIs or modify the main backend unless a contract defect is found and explicitly agreed.
+- Default backend: `https://trawiq-security.vercel.app`.
+- Heartbeat endpoint: `POST /api/v1/sensors/heartbeat`.
+- Customer pairing: browser-assisted pairing through the signed-in TRAWIQ dashboard.
+- Device authentication: unique per-sensor credential sent with `X-TRAWIQ-SENSOR-KEY`.
+- Credential storage: current Windows user's credential vault via `keyring`.
+- Legacy ingestion-key support remains for development/demo compatibility only.
+- Heartbeat interval: two seconds while monitoring.
+- Remote backend connections must use HTTPS; HTTP is allowed only for localhost development.
 
-Configure `TRAWIQ_BACKEND_URL` and `TRAWIQ_INGEST_API_KEY` through the process environment. Never commit a real key or embed the shared key in a public installer.
+Do not add shared production secrets to source code, GitHub, or installer assets. Do not duplicate backend account or enrollment logic in this repository.
 
-The main backend currently uses one shared ingestion key. This is not suitable for untrusted public distribution or a multi-customer service; per-sensor enrollment and tenant isolation must be implemented before that stage.
+## Main modules
+
+| Module | Responsibility |
+|---|---|
+| `agent/` | Application entry point, stable identity, telemetry schemas, backend pairing/client |
+| `capture/` | Network adapter discovery, packet capture, packet decoding |
+| `desktop/` | PySide6 desktop UI and monitoring controls |
+| `monitoring/` | Bidirectional flow statistics, live monitor, local event store |
+| `detection/` | Threshold-based network anomaly rules and event classification |
+| `installer/` | Inno Setup definition for the Windows installer |
+| `.github/workflows/` | Automated tests and Windows installer build |
+
+## Local development
+
+Use Windows 10/11 with a supported Python version, install Npcap for packet capture, then:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m agent.main
+```
+
+For local backend development, set `TRAWIQ_BACKEND_URL` to a localhost URL. The Agent rejects non-local HTTP URLs. Use a test credential only; never use or commit production secrets.
 
 ## Validation
 
-Run module tests from the repository root. Packet-capture validation must be performed on Windows with a compatible Npcap installation and suitable permissions. The hosted integration test requires the actual HTTPS Render service URL and a valid ingestion key.
+Run tests from the repository root:
+
+```powershell
+python -m agent.test_backend_client
+python -m agent.test_schemas
+python -m capture.test_capture
+python -m capture.test_packet_decoder
+python -m detection.test_classification
+python -m detection.test_engine
+python -m detection.test_persistent_dedup
+python -m monitoring.test_event_integration
+python -m monitoring.test_event_store
+python -m monitoring.test_flow_cleanup
+python -m monitoring.test_live_monitor
+python -m monitoring.test_traffic_stats
+```
+
+Packet capture must be validated on Windows with Npcap and suitable permissions. Validate customer pairing and heartbeat delivery against the deployed HTTPS backend using a test customer account and a test sensor.
+
+## Windows build
+
+The maintained build pipeline is `.github/workflows/build-agent-windows.yml`. It creates the PyInstaller application directory, compiles the Inno Setup installer, and uploads both artifacts. Keep the installer definition and PyInstaller output paths aligned.
+
+## Current limitations
+
+- The supported runtime is the interactive desktop application; a Windows Service is not implemented.
+- Capture only observes traffic visible to the selected adapter.
+- The anomaly engine currently applies threshold-based rules; its events are triage indicators, not confirmed attacks.
+- Full hosted end-to-end validation must be repeated after changes to the backend contract, pairing flow, or installer.
