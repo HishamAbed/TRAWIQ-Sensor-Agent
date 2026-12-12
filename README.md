@@ -1,106 +1,171 @@
 # TRAWIQ Sensor Agent
 
-A lightweight Windows network monitoring agent developed as part of the TRAWIQ Security project.
+**TRAWIQ Sensor Agent** is the Windows endpoint companion to [TRAWIQ Security](https://trawiq-security.vercel.app/). It captures network traffic visible to a selected adapter, decodes packet headers, builds bidirectional flows, detects basic traffic anomalies, and reports sensor telemetry to the TRAWIQ backend.
 
-## Purpose
+- **Main platform:** https://trawiq-security.vercel.app/
+- **Main project repository:** https://github.com/HishamAbed/trawiq-security
+- **Sensor Agent repository:** https://github.com/HishamAbed/TRAWIQ-Sensor-Agent
 
-The agent discovers available network interfaces, captures packets from a selected interface, monitors network traffic, and detects basic suspicious traffic patterns. When configured, it also sends authenticated sensor heartbeats and packet-header telemetry to the TRAWIQ Security backend.
+## What it does
 
-## Features
+- Discovers physical and virtual network adapters, including Wi-Fi, Ethernet, and VMware adapters.
+- Selects the active/default-route adapter and supports adapter refresh and selection.
+- Captures packets through Scapy/Npcap on Windows.
+- Decodes packet metadata and protocol layers, including Ethernet/VLAN, IPv4/IPv6, ARP, TCP, UDP, ICMP, DNS, and other layers supported by Scapy.
+- Displays packet and byte counters, traffic rates, active bidirectional flows, and recent security events in a PySide6 desktop interface.
+- Aggregates packets into flows and calculates packet/byte counts and rates.
+- Detects basic anomalies using configurable-style threshold rules: high packet rate, high bandwidth, and high packet volume.
+- Stores a persistent Agent ID and local security-event history under the user's `.trawiq` directory.
+- Sends sensor heartbeats and recent packet-header metadata to the TRAWIQ Security backend.
 
-- Physical and virtual network interface discovery.
-- Desktop interface selection.
-- Live Ethernet, IPv4, IPv6, ARP, TCP, UDP, and ICMP packet capture using Scapy.
-- Wireshark-style decoded packet details: Frame, Ethernet/VLAN, Network, Transport, DNS, HTTP, and other Scapy-dissected application protocols.
-- Bidirectional network flow monitoring.
-- Basic suspicious traffic detection.
-- Security event classification and persistent local event storage.
-- Stable agent identity.
-- Structured local telemetry.
-- Optional TRAWIQ Security v1 heartbeat integration.
-- Structured packet-layer telemetry for the SOC packet inspector (raw application payloads are not transmitted).
+Detection events are investigation signals, not confirmation that an attack has occurred. Capture visibility depends on the selected adapter, driver support, permissions, and traffic observable by that interface.
 
-## Backend integration
+## How it connects to TRAWIQ Security
 
-The standalone agent communicates with the existing TRAWIQ Security API. It uses:
+The default backend is the existing TRAWIQ deployment:
 
-- `POST /api/v1/sensors/heartbeat`
-- Automatic browser-assisted enrollment: the Agent creates a short-lived pairing request, opens the TRAWIQ dashboard, and waits for the signed-in customer session to authorize it. It then exchanges a one-time internal enrollment token for a per-device key.
-- Device heartbeat header: `X-TRAWIQ-SENSOR-KEY` (unique per sensor)
-- Legacy demo installations may still use `X-TRAWIQ-INGEST-KEY` for the legacy workspace only
-- JSON heartbeat schema documented in the main repository at `backend/docs/API_CONTRACTS.md`.
+`https://trawiq-security.vercel.app`
 
-The agent uses `https://trawiq-security.vercel.app` by default; this is the existing TRAWIQ Security deployment and does not require changing hosting. On first launch, the Agent opens the TRAWIQ dashboard in the default browser. If the customer is already signed in, the dashboard automatically authorizes the pending device pairing; no API key or enrollment code needs to be copied or entered. The Agent polls the backend over HTTPS, exchanges the short-lived one-time enrollment token for a unique per-device credential, and stores that credential in the current Windows user credential vault. The customer must sign in to TRAWIQ in the browser opened by the Agent if no active session exists. The desktop app includes a Re-enroll sensor control for replacing a revoked or lost device key (stop monitoring first). Legacy demo installs can continue using `TRAWIQ_INGEST_API_KEY`. For local development, `TRAWIQ_BACKEND_URL` and `TRAWIQ_SENSOR_KEY` may override the defaults.
+On first launch, if the Agent has no saved per-device credential, it starts browser-assisted pairing:
 
-The backend URL must use HTTPS. HTTP is accepted only for local development on localhost / 127.0.0.1. The agent sends a heartbeat every two seconds while monitoring and a final `stopped` heartbeat when monitoring stops. The heartbeat includes the persistent Agent ID, hostname, adapter inventory, capture state, packet/byte counters, rates, and up to 100 recent packet summaries with decoded layer fields (Frame, Ethernet/VLAN, IPv4/IPv6/ARP, TCP/UDP/ICMP, DNS/HTTP and detected application protocols). Network errors do not stop packet capture; the publisher retries on the next heartbeat interval.
+1. The Agent requests a short-lived pairing session from the backend.
+2. It opens the TRAWIQ dashboard in the default browser.
+3. The customer signs in and authorizes the pending sensor from the dashboard.
+4. The Agent polls for authorization and exchanges the one-time enrollment code for a unique per-device sensor credential.
+5. The credential is stored in the current Windows user's credential vault through `keyring`.
 
-**Credential handling:** per-device keys are generated by the backend, stored hashed server-side, and saved in the Windows credential vault on the agent. Customers can revoke an individual device credential. Never put enrollment codes or device keys into the installer or source control.
+No shared API key or enrollment code needs to be copied into the installer. A customer must have an active TRAWIQ account session in the browser to authorize the device. The desktop application also provides a **Re-enroll sensor** action for replacing a revoked or lost device credential; stop monitoring before re-enrolling.
+
+For legacy/demo or local development only, the Agent can use environment overrides:
+
+- `TRAWIQ_BACKEND_URL` — backend base URL; defaults to the deployed TRAWIQ URL.
+- `TRAWIQ_SENSOR_KEY` — per-device sensor credential.
+- `TRAWIQ_INGEST_API_KEY` — legacy ingestion credential.
+
+The Agent requires HTTPS for remote backend connections. Plain HTTP is accepted only for localhost development. Never commit credentials, put them in source files, or embed them in the installer.
+
+### Telemetry
+
+While monitoring is active, the Agent sends a heartbeat every two seconds to:
+
+`POST /api/v1/sensors/heartbeat`
+
+The request uses `X-TRAWIQ-SENSOR-KEY` for a per-device credential (or the legacy `X-TRAWIQ-INGEST-KEY` header for legacy setups). Heartbeats include the persistent sensor ID, hostname, adapter inventory, active adapter, capture state, packet/byte counters, rates, and up to 100 recent packet summaries.
+
+The packet summaries contain header/layer metadata only. Application payload contents are not sent. When monitoring stops, the Agent attempts to send a final `stopped` heartbeat. Temporary backend/network errors are reported in the UI and do not intentionally terminate local packet capture.
+
+The heartbeat contract is maintained by the main backend. See [API contracts](https://github.com/HishamAbed/trawiq-security/blob/main/backend/docs/API_CONTRACTS.md).
+
+## Runtime architecture
+
+```text
+Windows Network Adapter
+        |
+        v
+ Scapy / Npcap Capture
+        |
+        v
+ Packet Decoder
+        |
+        v
+ Traffic Flow Statistics
+        |
+        +------> Rule-Based Detection
+        |                 |
+        |                 v
+        |          Local Event Store
+        |
+        v
+ PySide6 Desktop Monitor
+        |
+        v
+ Backend Telemetry Publisher
+        |
+        v
+ TRAWIQ Security API
+        |
+        v
+ Database and SOC Dashboard
+```
+
+## Repository layout
+
+```text
+TRAWIQ-Sensor-Agent/
+├── .github/workflows/    # Windows build and automated test workflows
+├── agent/                # Entry point, identity, schemas, backend client
+├── capture/              # Adapter discovery, packet capture, packet decoder
+├── desktop/              # PySide6 desktop application and interface
+├── detection/            # Rule engine, event classification
+├── installer/            # Inno Setup installer definition
+├── monitoring/           # Flow statistics, event storage, live monitor
+├── DEVELOPMENT.md        # Maintainer/developer notes
+├── requirements.txt      # Python runtime dependencies
+└── README.md
+```
 
 ## Requirements
 
-- Windows 10/11
-- Python 3.14+ for source development
-- Npcap for live packet capture
-- Dependencies listed in `requirements.txt`
+- Windows 10 or Windows 11 (primary runtime target).
+- Python 3.12+ for source development.
+- Npcap installed for live packet capture on Windows.
+- Administrator/elevated permissions may be required depending on the Npcap installation and adapter.
 
-## Installation and development
+Dependencies are pinned or bounded in `requirements.txt`.
+
+## Run from source
+
+Open PowerShell in the repository directory:
 
 ```powershell
-git clone https://github.com/HishamAbed/TRAWIQ-Sensor-Agent.git
-cd TRAWIQ-Sensor-Agent
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-```
-
-Run the desktop application:
-
-```powershell
 python -m agent.main
 ```
 
-Build the Windows application folder with PyInstaller (including the credential-vault backend):
+The desktop application discovers adapters and selects the active default-route adapter when available. The monitoring interface lets the user stop monitoring before changing or refreshing the adapter.
+
+## Build the Windows installer
+
+The supported GitHub Actions workflow is **Build TRAWIQ Sensor Agent for Windows** (`.github/workflows/build-agent-windows.yml`). It builds the application folder with PyInstaller, compiles the Inno Setup installer, and publishes both outputs as workflow artifacts.
+
+To build locally after installing the dependencies and PyInstaller:
 
 ```powershell
-pyinstaller --noconfirm --clean --onedir --name TRAWIQ-Sensor-Agent --paths . --collect-all keyring agent\\main.py
+python -m pip install pyinstaller
+pyinstaller --noconfirm --clean --onedir --uac-admin --name TRAWIQ-Sensor-Agent --paths . --collect-all keyring --collect-all scapy agent\main.py
 ```
 
-The desktop app automatically selects the active default-route adapter and starts monitoring after launch. You can stop monitoring to refresh or change the selected adapter. The window displays packet and byte counters, active flows, recent security events, and backend heartbeat status.
-
-Install a compatible Npcap release before attempting packet capture. If capture fails, run the terminal with the permissions required by your Npcap installation and check the error shown in the application. Adapter discovery and an Up status do not guarantee that packet capture permissions are available.
+Then compile `installer/TRAWIQ-Sensor-Agent.iss` with Inno Setup 6. The installer creates Start Menu and Desktop shortcuts and can launch the Agent after installation.
 
 ## Tests
 
-Run the existing module tests from the project root, including:
+Run the module tests from the repository root:
 
 ```powershell
 python -m agent.test_backend_client
 python -m agent.test_schemas
-python -m detection.test_engine
-python -m detection.test_classification
-python -m detection.test_persistent_dedup
-python -m monitoring.test_traffic_stats
-python -m monitoring.test_flow_cleanup
-python -m monitoring.test_event_store
-python -m monitoring.test_event_integration
 python -m capture.test_capture
+python -m capture.test_packet_decoder
+python -m detection.test_classification
+python -m detection.test_engine
+python -m detection.test_persistent_dedup
+python -m monitoring.test_event_integration
+python -m monitoring.test_event_store
+python -m monitoring.test_flow_cleanup
+python -m monitoring.test_live_monitor
+python -m monitoring.test_traffic_stats
 ```
 
-Live packet-capture validation requires a Windows machine with Npcap and suitable permissions. End-to-end backend validation requires the deployed backend URL, a signed-in TRAWIQ customer browser session, and a database migrated to the latest Alembic revision.
+Automated CI also compiles the Python modules and runs the packet-decoder and backend-client tests. Live capture and full hosted-backend pairing should additionally be validated on a Windows machine with Npcap and a signed-in TRAWIQ customer account.
 
-## Project structure
+## Current scope
 
-- `agent/` - Agent identity, schemas, and backend client.
-- `capture/` - Interface discovery and packet capture.
-- `desktop/` - Desktop monitoring window.
-- `detection/` - Detection rules and event classification.
-- `monitoring/` - Traffic statistics, event storage, and live monitor.
-- `installer/` - Inno Setup installer files.
-- `service/` - Future Windows service implementation (not yet implemented).
+Implemented in the desktop runtime: adapter discovery/selection, packet capture and decoding, flow statistics, threshold-based anomaly events, local event persistence, browser-assisted customer pairing, per-device credential storage, and periodic backend heartbeat telemetry.
 
-## Project status
-
-The desktop runtime includes automatic browser-assisted account pairing and per-device credential storage. Windows service deployment, IPv6 capture, production database migration, and full end-to-end validation against the hosted backend remain to be completed.
+A Windows Service/always-on background service is **not implemented**. The current supported experience is the interactive desktop application. The installer does not turn the Agent into a Windows Service.
 
 ## License
 
