@@ -136,12 +136,11 @@ class BackendHeartbeatTests(unittest.TestCase):
             )
 
 
-class BackendRuleTelemetryTests(unittest.TestCase):
+class BackendFlowTelemetryTests(unittest.TestCase):
     def _publisher(self):
         publisher = BackendTelemetryPublisher.__new__(BackendTelemetryPublisher)
         publisher.identity = {"agent_id": "TRAWIQ-AGENT-123"}
         publisher._sent_flow_ids = set()
-        publisher._sent_event_ids = set()
         publisher.sent_requests = []
         publisher._post_ingest = lambda path, payload: publisher.sent_requests.append((path, payload)) or {}
         return publisher
@@ -161,60 +160,40 @@ class BackendRuleTelemetryTests(unittest.TestCase):
                 "packets_per_second": 50.0,
                 "bytes_per_second": 12800.0,
             }],
+            # Legacy local events are intentionally ignored by the backend publisher.
             "security_events": [{
                 "event_id": "event-xyz789",
-                "timestamp": "2026-12-08T17:00:06+00:00",
-                "event_type": "traffic_anomaly",
-                "severity": "medium",
-                "classification": {
-                    "category": "network_behavior",
-                    "subcategory": "high_packet_rate",
-                },
-                "agent": {"agent_id": "TRAWIQ-AGENT-123"},
-                "rule_id": "HIGH_PACKET_RATE",
-                "title": "Unusually High Packet Rate",
-                "description": "Flow packet rate exceeded the configured threshold.",
-                "flow_id": "flow-abc123",
-                "protocol": "TCP",
-                "source": {"ip": "192.168.1.10", "port": 443},
-                "destination": {"ip": "192.168.1.20", "port": 51515},
-                "metrics": {"total_packets": 250, "packets_per_second": 50.0},
+                "rule_id": "LOCAL_ONLY_RULE",
+                "title": "This must not be forwarded",
             }],
         }
 
-    def test_rule_telemetry_sends_flow_before_linked_detection(self):
+    def test_sensor_forwards_flows_but_never_classifies_or_forwards_events(self):
         publisher = self._publisher()
-        publisher._send_rule_telemetry(self._snapshot())
+        publisher._send_flow_telemetry(self._snapshot())
 
         self.assertEqual(
             [path for path, _payload in publisher.sent_requests],
-            [FLOW_INGEST_PATH, RULE_DETECTION_PATH],
+            [FLOW_INGEST_PATH],
         )
         flow = publisher.sent_requests[0][1]["flows"][0]
         self.assertEqual(flow["external_flow_id"], "flow-abc123")
         self.assertEqual(flow["packet_count"], 250)
+        self.assertNotIn("events", publisher.sent_requests[0][1])
 
-        event = publisher.sent_requests[1][1]["events"][0]
-        self.assertEqual(event["external_event_id"], "event-xyz789")
-        self.assertEqual(event["external_flow_id"], "flow-abc123")
-        self.assertEqual(event["rule_id"], "HIGH_PACKET_RATE")
-        self.assertTrue(event["is_attack"])
-        self.assertEqual(event["classification_result"], "rule_match")
-
-    def test_rule_telemetry_is_idempotent_within_publisher_lifetime(self):
+    def test_flow_telemetry_is_idempotent_within_publisher_lifetime(self):
         publisher = self._publisher()
         snapshot = self._snapshot()
-        publisher._send_rule_telemetry(snapshot)
-        publisher._send_rule_telemetry(snapshot)
-        self.assertEqual(len(publisher.sent_requests), 2)
+        publisher._send_flow_telemetry(snapshot)
+        publisher._send_flow_telemetry(snapshot)
+        self.assertEqual(len(publisher.sent_requests), 1)
 
-    def test_detection_waits_until_its_flow_is_ingested(self):
+    def test_no_flows_means_no_ingestion_request_even_if_local_events_exist(self):
         publisher = self._publisher()
         snapshot = self._snapshot()
         snapshot["flows"] = []
-        publisher._send_rule_telemetry(snapshot)
+        publisher._send_flow_telemetry(snapshot)
         self.assertEqual(publisher.sent_requests, [])
-        self.assertEqual(publisher._sent_event_ids, set())
 
 
 if __name__ == "__main__":
