@@ -127,7 +127,7 @@ class LiveTrafficMonitor:
 
     def _analysis_loop(self):
         while not self.stop_event.wait(
-            self.analysis_interval
+            min(self.analysis_interval, 0.1)
         ):
             if not self.running:
                 break
