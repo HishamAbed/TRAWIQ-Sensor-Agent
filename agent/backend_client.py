@@ -273,8 +273,8 @@ class BackendTelemetryPublisher:
         endpoint = value if isinstance(value, dict) else {}
         return endpoint.get("ip"), int(endpoint.get("port") or 0)
 
-    def _send_rule_telemetry(self, snapshot):
-        """Ingest normalized flows first, then their rule events, idempotently."""
+    def _send_flow_telemetry(self, snapshot):
+        """Forward normalized flow metadata only; detection stays server-side."""
         flows = snapshot.get("flows", [])
         flow_records = []
 
@@ -316,57 +316,6 @@ class BackendTelemetryPublisher:
             self._post_ingest(FLOW_INGEST_PATH, {"flows": flow_records})
             self._sent_flow_ids.update(
                 record["external_flow_id"] for record in flow_records
-            )
-
-        events = snapshot.get("security_events", [])
-        event_records = []
-        for event in events:
-            if not isinstance(event, dict) or not event.get("event_id"):
-                continue
-            event_id = str(event["event_id"])[:128]
-            if event_id in self._sent_event_ids:
-                continue
-
-            flow_id = str(event.get("flow_id") or "")[:128]
-            # Do not send an event until its referenced flow is persisted.
-            if not flow_id or flow_id not in self._sent_flow_ids:
-                continue
-
-            src_ip, src_port = self._endpoint_parts(event.get("source"))
-            dst_ip, dst_port = self._endpoint_parts(event.get("destination"))
-            classification = event.get("classification", {})
-            metrics = event.get("metrics", {})
-            rule_id = str(event.get("rule_id") or "UNKNOWN_RULE")[:128]
-
-            event_records.append({
-                "external_event_id": event_id,
-                "external_flow_id": flow_id,
-                "rule_id": rule_id,
-                "rule_name": str(event.get("title") or rule_id)[:255],
-                "attack_type": str(event.get("title") or rule_id)[:128],
-                "severity": str(event.get("severity") or "medium").lower(),
-                "classification_result": "rule_match",
-                "is_attack": True,
-                "src_ip": src_ip,
-                "dst_ip": dst_ip,
-                "src_port": src_port,
-                "dst_port": dst_port,
-                "protocol": str(event.get("protocol") or "OTHER").upper(),
-                "detected_at": event.get("timestamp"),
-                "description": str(event.get("description") or "")[:2000],
-                "evidence": {
-                    "event_type": event.get("event_type"),
-                    "classification": classification,
-                    "metrics": metrics,
-                    "agent": event.get("agent", {}),
-                    "sensor_event_id": event_id,
-                },
-            })
-
-        if event_records:
-            self._post_ingest(RULE_DETECTION_PATH, {"events": event_records})
-            self._sent_event_ids.update(
-                record["external_event_id"] for record in event_records
             )
 
     def _send_heartbeat(self, capture_state):
@@ -422,7 +371,7 @@ class BackendTelemetryPublisher:
         # Heartbeat remains independent: a rule-ingestion failure must not
         # prevent the sensor from reporting that packet capture is online.
         try:
-            self._send_rule_telemetry(snapshot)
+            self._send_flow_telemetry(snapshot)
             with self._lock:
                 self._last_telemetry_error = None
         except (HTTPError, URLError, TimeoutError, OSError, ValueError, RuntimeError) as error:
@@ -430,7 +379,7 @@ class BackendTelemetryPublisher:
                 self._last_telemetry_error = str(error)[:300]
         except Exception:
             with self._lock:
-                self._last_telemetry_error = "Unexpected rule telemetry error."
+                self._last_telemetry_error = "Unexpected flow telemetry error."
 
         self._previous_packets = packets
         self._previous_bytes = byte_count
