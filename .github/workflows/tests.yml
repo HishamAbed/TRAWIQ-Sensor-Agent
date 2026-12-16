@@ -32,3 +32,5 @@ jobs:
         run: python -m unittest monitoring.test_flow_identity -v
       - name: Test packet decoder and layer extraction
         run: python -m capture.test_packet_decoder
+      - name: Test live TCP SYN flood detection
+        run: python -m unittest detection.test_live_syn_flood -v
