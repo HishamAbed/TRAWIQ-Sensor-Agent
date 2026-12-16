@@ -1,4 +1,5 @@
 import threading
+import time
 from collections import deque
 
 from capture.packet_capture import PacketCapture
@@ -51,33 +52,6 @@ class LiveTrafficMonitor:
 
         self.traffic_stats.process_packet(packet)
 
-    def _store_events(self, new_events):
-        if not new_events:
-            return
-
-        # Persist events before adding them to memory.
-        self.event_store.append_events(new_events)
-
-        with self.events_lock:
-            self.events.extend(new_events)
-
-        for event in new_events:
-            print(
-                f"\n[SECURITY ALERT] "
-                f"{event['rule_id']} - "
-                f"{event['title']}"
-            )
-
-    def _analyze_flows(self, flows):
-        if not flows:
-            return
-
-        new_events = self.detection_engine.analyze_flows(
-            flows
-        )
-
-        self._store_events(new_events)
-
     def _cleanup_expired_flows(self):
         try:
             expired_flows = self.traffic_stats.flush_expired()
@@ -106,8 +80,6 @@ class LiveTrafficMonitor:
             try:
 
                 if not hasattr(self, "_next_flow_analysis_at") or time.monotonic() >= self._next_flow_analysis_at:
-                    flows = self.traffic_stats.get_flows()
-                    self._analyze_flows(flows)
                     self._cleanup_expired_flows()
                     self._next_flow_analysis_at = time.monotonic() + self.analysis_interval
 
@@ -127,7 +99,7 @@ class LiveTrafficMonitor:
         try:
             self.analyzer_thread = threading.Thread(
                 target=self._analysis_loop,
-                name="TRAWIQ-Detection-Analyzer",
+                name="TRAWIQ-Telemetry-Maintenance",
                 daemon=True
             )
 
