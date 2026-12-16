@@ -60,6 +60,7 @@ class LiveTrafficMonitor:
         self.stop_event = threading.Event()
 
         self.expired_flows_count = 0
+        self._next_flow_analysis_at = 0.0
         self.cleanup_lock = threading.Lock()
 
     def _handle_packet(self, packet):
@@ -132,11 +133,16 @@ class LiveTrafficMonitor:
                 break
 
             try:
-                flows = self.traffic_stats.get_flows()
+                pending_rule_events = self.detection_engine.evaluate_pending_syn_floods(
+                    flow_lookup=self.traffic_stats.get_flow_by_id
+                )
+                self._store_events(pending_rule_events)
 
-                self._analyze_flows(flows)
-
-                self._cleanup_expired_flows()
+                if not hasattr(self, "_next_flow_analysis_at") or time.monotonic() >= self._next_flow_analysis_at:
+                    flows = self.traffic_stats.get_flows()
+                    self._analyze_flows(flows)
+                    self._cleanup_expired_flows()
+                    self._next_flow_analysis_at = time.monotonic() + self.analysis_interval
 
             except Exception as error:
                 print(f"[ANALYZER ERROR] {error}")
