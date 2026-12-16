@@ -6,9 +6,11 @@ on:
       - main
       - agent/runtime-integration
       - feature/sensor-rule-alert-ingestion-runtime
+      - refactor/telemetry-only-agent
   pull_request:
     branches:
       - main
+      - agent/runtime-integration
 
 jobs:
   agent-tests:
