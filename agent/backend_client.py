@@ -19,7 +19,6 @@ from urllib.request import Request, urlopen
 
 HEARTBEAT_PATH = "/api/v1/sensors/heartbeat"
 FLOW_INGEST_PATH = "/api/v1/flows"
-RULE_DETECTION_PATH = "/api/v1/detections/rules"
 HEARTBEAT_INTERVAL_SECONDS = 2.0
 REQUEST_TIMEOUT_SECONDS = 4.0
 KEYRING_SERVICE = "TRAWIQ Sensor Agent"
@@ -220,7 +219,6 @@ class BackendTelemetryPublisher:
         self._previous_time = None
         self._last_packet_timestamp = None
         self._sent_flow_ids = set()
-        self._sent_event_ids = set()
         self._last_telemetry_error = None
 
     def start(self):
