@@ -2,9 +2,8 @@
 from collections import defaultdict
 from datetime import datetime, timezone
 from threading import Lock
-import hashlib
-import json
 import time
+import uuid
 
 
 class TrafficStats:
@@ -46,18 +45,13 @@ class TrafficStats:
     @staticmethod
     def _generate_flow_id(key):
         """
-        Generate a deterministic flow ID using SHA-256.
+        Generate a unique ID for this flow instance.
+
+        A five-tuple can be reused by later connections or another sensor.
+        Deterministic IDs would make the backend treat those new flows as
+        duplicates, so each newly observed flow instance needs its own ID.
         """
-
-        serialized_key = json.dumps(
-            key,
-            separators=(",", ":"),
-            ensure_ascii=True
-        )
-
-        return hashlib.sha256(
-            serialized_key.encode("utf-8")
-        ).hexdigest()[:32]
+        return uuid.uuid4().hex
 
     def process_packet(self, packet):
         """
@@ -170,6 +164,21 @@ class TrafficStats:
         )
 
         return result
+
+    def get_flow_for_packet(self, packet):
+        """Return the active flow snapshot corresponding to a decoded packet."""
+        key = self._build_flow_key(packet)
+        with self.lock:
+            flow = self.flows.get(key)
+            return self._serialize_flow(flow) if flow is not None else None
+
+    def get_flow_by_id(self, flow_id):
+        """Return an active flow snapshot by its stable per-instance identifier."""
+        with self.lock:
+            for flow in self.flows.values():
+                if flow.get("flow_id") == flow_id:
+                    return self._serialize_flow(flow)
+        return None
 
     def get_flows(self):
         """Return a JSON-serializable snapshot of active flows."""

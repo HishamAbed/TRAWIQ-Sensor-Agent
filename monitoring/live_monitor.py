@@ -60,6 +60,7 @@ class LiveTrafficMonitor:
         self.stop_event = threading.Event()
 
         self.expired_flows_count = 0
+        self._next_flow_analysis_at = 0.0
         self.cleanup_lock = threading.Lock()
 
     def _handle_packet(self, packet):
@@ -70,6 +71,14 @@ class LiveTrafficMonitor:
             self.recent_packets.append(dict(packet))
 
         self.traffic_stats.process_packet(packet)
+        flow = self.traffic_stats.get_flow_for_packet(packet)
+        if flow:
+            new_events = self.detection_engine.analyze_packet(
+                packet,
+                flow,
+                flow_lookup=self.traffic_stats.get_flow_by_id,
+            )
+            self._store_events(new_events)
 
     def _store_events(self, new_events):
         if not new_events:
@@ -118,17 +127,22 @@ class LiveTrafficMonitor:
 
     def _analysis_loop(self):
         while not self.stop_event.wait(
-            self.analysis_interval
+            min(self.analysis_interval, 0.1)
         ):
             if not self.running:
                 break
 
             try:
-                flows = self.traffic_stats.get_flows()
+                pending_rule_events = self.detection_engine.evaluate_pending_syn_floods(
+                    flow_lookup=self.traffic_stats.get_flow_by_id
+                )
+                self._store_events(pending_rule_events)
 
-                self._analyze_flows(flows)
-
-                self._cleanup_expired_flows()
+                if not hasattr(self, "_next_flow_analysis_at") or time.monotonic() >= self._next_flow_analysis_at:
+                    flows = self.traffic_stats.get_flows()
+                    self._analyze_flows(flows)
+                    self._cleanup_expired_flows()
+                    self._next_flow_analysis_at = time.monotonic() + self.analysis_interval
 
             except Exception as error:
                 print(f"[ANALYZER ERROR] {error}")
