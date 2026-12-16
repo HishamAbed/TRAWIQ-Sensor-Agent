@@ -70,6 +70,14 @@ class LiveTrafficMonitor:
             self.recent_packets.append(dict(packet))
 
         self.traffic_stats.process_packet(packet)
+        flow = self.traffic_stats.get_flow_for_packet(packet)
+        if flow:
+            new_events = self.detection_engine.analyze_packet(
+                packet,
+                flow,
+                flow_lookup=self.traffic_stats.get_flow_by_id,
+            )
+            self._store_events(new_events)
 
     def _store_events(self, new_events):
         if not new_events:
