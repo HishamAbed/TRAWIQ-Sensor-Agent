@@ -1,10 +1,9 @@
 import threading
+import time
 from collections import deque
 
 from capture.packet_capture import PacketCapture
 from monitoring.traffic_stats import TrafficStats
-from monitoring.event_store import SecurityEventStore
-from detection.engine import DetectionEngine
 
 from agent.identity import get_agent_identity
 from agent.schemas import build_telemetry_payload
@@ -22,33 +21,14 @@ class LiveTrafficMonitor:
         self.analysis_interval = analysis_interval
 
         self.identity = get_agent_identity()
-        self.recent_packets = deque(maxlen=100)
+        self.recent_packets = deque(maxlen=1000)
         self.packet_history_lock = threading.Lock()
 
         self.traffic_stats = TrafficStats(
             idle_timeout=idle_timeout
         )
 
-        self.event_store = SecurityEventStore()
-
-        # Restore previously stored security events.
-        self.events = self.event_store.get_events()
-        self.events_lock = threading.Lock()
-
-        # Initialize detection engine.
-        self.detection_engine = DetectionEngine()
-
-        # Restore persistent alert cooldown history.
-        restored_alerts = (
-            self.detection_engine.load_alert_history(
-                self.events
-            )
-        )
-
-        print(
-            f"Restored alert history entries: "
-            f"{restored_alerts}"
-        )
+        # This agent collects telemetry only; detection is performed by TRAWIQ Security.
 
         self.packet_capture = PacketCapture(
             interface=self.interface,
@@ -71,41 +51,6 @@ class LiveTrafficMonitor:
             self.recent_packets.append(dict(packet))
 
         self.traffic_stats.process_packet(packet)
-        flow = self.traffic_stats.get_flow_for_packet(packet)
-        if flow:
-            new_events = self.detection_engine.analyze_packet(
-                packet,
-                flow,
-                flow_lookup=self.traffic_stats.get_flow_by_id,
-            )
-            self._store_events(new_events)
-
-    def _store_events(self, new_events):
-        if not new_events:
-            return
-
-        # Persist events before adding them to memory.
-        self.event_store.append_events(new_events)
-
-        with self.events_lock:
-            self.events.extend(new_events)
-
-        for event in new_events:
-            print(
-                f"\n[SECURITY ALERT] "
-                f"{event['rule_id']} - "
-                f"{event['title']}"
-            )
-
-    def _analyze_flows(self, flows):
-        if not flows:
-            return
-
-        new_events = self.detection_engine.analyze_flows(
-            flows
-        )
-
-        self._store_events(new_events)
 
     def _cleanup_expired_flows(self):
         try:
@@ -133,14 +78,8 @@ class LiveTrafficMonitor:
                 break
 
             try:
-                pending_rule_events = self.detection_engine.evaluate_pending_syn_floods(
-                    flow_lookup=self.traffic_stats.get_flow_by_id
-                )
-                self._store_events(pending_rule_events)
 
                 if not hasattr(self, "_next_flow_analysis_at") or time.monotonic() >= self._next_flow_analysis_at:
-                    flows = self.traffic_stats.get_flows()
-                    self._analyze_flows(flows)
                     self._cleanup_expired_flows()
                     self._next_flow_analysis_at = time.monotonic() + self.analysis_interval
 
@@ -160,7 +99,7 @@ class LiveTrafficMonitor:
         try:
             self.analyzer_thread = threading.Thread(
                 target=self._analysis_loop,
-                name="TRAWIQ-Detection-Analyzer",
+                name="TRAWIQ-Telemetry-Maintenance",
                 daemon=True
             )
 
@@ -194,12 +133,11 @@ class LiveTrafficMonitor:
         print("Traffic monitor stopped.")
 
     def get_events(self):
-        with self.events_lock:
-            return list(self.events)
+        # Kept for desktop UI compatibility; this agent does not classify attacks.
+        return []
 
     def clear_events(self):
-        with self.events_lock:
-            self.events.clear()
+        return None
 
     def get_telemetry(self):
         flows = self.traffic_stats.get_flows()
@@ -225,9 +163,9 @@ class LiveTrafficMonitor:
             "traffic_summary": self.traffic_stats.get_summary(),
             "flows": self.traffic_stats.get_flows(),
             "expired_flows_removed": expired_count,
-            "detection_status": self.detection_engine.get_status(),
+            "detection_status": {"enabled": False, "owner": "TRAWIQ Security backend"},
             "security_events": self.get_events(),
-            "stored_events_count": self.event_store.get_event_count(),
+            "stored_events_count": 0,
             "recent_packets": recent_packets,
             "telemetry": self.get_telemetry()
         }
