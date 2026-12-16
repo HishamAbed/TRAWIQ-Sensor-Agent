@@ -257,6 +257,13 @@ class DetectionEngine:
                     attempt["completed"] = True
                     break
 
+        return self._evaluate_syn_attempts(
+            timestamp,
+            flow_lookup=flow_lookup,
+            fallback_flow=flow,
+        )
+
+    def _evaluate_syn_attempts(self, timestamp, flow_lookup=None, fallback_flow=None):
         cutoff = timestamp - self.syn_window_seconds
         while self._syn_attempts and self._syn_attempts[0]["timestamp"] < cutoff:
             expired = self._syn_attempts.popleft()
@@ -289,7 +296,10 @@ class DetectionEngine:
             if flow_lookup and candidate.get("flow_id"):
                 event_flow = flow_lookup(candidate["flow_id"])
             if not event_flow:
-                event_flow = flow
+                event_flow = fallback_flow
+            if not event_flow:
+                continue
+
             event_flow = dict(event_flow)
             event_flow["flow_id"] = candidate.get("flow_id") or event_flow.get("flow_id")
             event_flow["protocol"] = "TCP"
@@ -325,6 +335,13 @@ class DetectionEngine:
                 events.append(event)
 
         return events
+
+    def evaluate_pending_syn_floods(self, flow_lookup=None, now=None):
+        """Evaluate mature SYN attempts even if the packet burst has stopped."""
+        return self._evaluate_syn_attempts(
+            time.time() if now is None else float(now),
+            flow_lookup=flow_lookup,
+        )
 
     def analyze_flow(self, flow):
 
