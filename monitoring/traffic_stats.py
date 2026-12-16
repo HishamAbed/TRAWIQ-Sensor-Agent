@@ -165,6 +165,21 @@ class TrafficStats:
 
         return result
 
+    def get_flow_for_packet(self, packet):
+        """Return the active flow snapshot corresponding to a decoded packet."""
+        key = self._build_flow_key(packet)
+        with self.lock:
+            flow = self.flows.get(key)
+            return self._serialize_flow(flow) if flow is not None else None
+
+    def get_flow_by_id(self, flow_id):
+        """Return an active flow snapshot by its stable per-instance identifier."""
+        with self.lock:
+            for flow in self.flows.values():
+                if flow.get("flow_id") == flow_id:
+                    return self._serialize_flow(flow)
+        return None
+
     def get_flows(self):
         """Return a JSON-serializable snapshot of active flows."""
 
