@@ -29,6 +29,11 @@ RULE_CLASSIFICATION = {
         "category": EventCategory.NETWORK_BEHAVIOR,
         "subcategory": "high_bandwidth",
     },
+    "TCP_SYN_FLOOD": {
+        "severity": Severity.HIGH,
+        "category": EventCategory.NETWORK_BEHAVIOR,
+        "subcategory": "tcp_syn_flood",
+    },
 }
 
 
