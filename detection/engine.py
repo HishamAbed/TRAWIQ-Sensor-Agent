@@ -2,6 +2,7 @@
 import time
 import uuid
 from collections import deque
+from threading import Lock
 
 from datetime import datetime, timezone
 
@@ -44,6 +45,8 @@ class DetectionEngine:
             raise ValueError("Invalid SYN detection ratio or handshake grace period")
         self._syn_attempts = deque()
         self._seen_syn_attempts = set()
+        self._syn_lock = Lock()
+        self._alert_lock = Lock()
         self.alert_history = {}
 
         identity = get_agent_identity()
@@ -129,13 +132,11 @@ class DetectionEngine:
         cooldown_identity = cooldown_key or flow_id
         alert_key = f"{rule_id}:{cooldown_identity}"
 
-        previous_alert = self.alert_history.get(alert_key)
-
-        if previous_alert is not None:
-            if now - previous_alert < self.cooldown_seconds:
+        with self._alert_lock:
+            previous_alert = self.alert_history.get(alert_key)
+            if previous_alert is not None and now - previous_alert < self.cooldown_seconds:
                 return None
-
-        self.alert_history[alert_key] = now
+            self.alert_history[alert_key] = now
 
         # Get severity and classification from classification module.
         rule_classification = classify_rule(rule_id)
@@ -192,6 +193,10 @@ class DetectionEngine:
 
     def analyze_packet(self, packet, flow, flow_lookup=None):
         """Detect TCP SYN floods from decoded live packet headers."""
+        with self._syn_lock:
+            return self._analyze_packet_locked(packet, flow, flow_lookup)
+
+    def _analyze_packet_locked(self, packet, flow, flow_lookup=None):
         if not isinstance(packet, dict) or not isinstance(flow, dict):
             return []
         if str(packet.get("protocol", "")).upper() != "TCP":
@@ -338,10 +343,11 @@ class DetectionEngine:
 
     def evaluate_pending_syn_floods(self, flow_lookup=None, now=None):
         """Evaluate mature SYN attempts even if the packet burst has stopped."""
-        return self._evaluate_syn_attempts(
-            time.time() if now is None else float(now),
-            flow_lookup=flow_lookup,
-        )
+        with self._syn_lock:
+            return self._evaluate_syn_attempts(
+                time.time() if now is None else float(now),
+                flow_lookup=flow_lookup,
+            )
 
     def analyze_flow(self, flow):
 
@@ -458,7 +464,8 @@ class DetectionEngine:
                 "total_packets": self.packet_volume_threshold,
                 "syn_window_seconds": self.syn_window_seconds,
                 "syn_attempts": self.syn_threshold,
-                "incomplete_handshake_ratio": self.incomplete_ratio_threshold
+                "incomplete_handshake_ratio": self.incomplete_ratio_threshold,
+                "handshake_grace_seconds": self.handshake_grace_seconds
             },
 
             "minimum_observation": {
