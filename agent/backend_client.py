@@ -156,7 +156,7 @@ def build_heartbeat_payload(
 
     stats = snapshot.get("capture_stats", {})
     recent_packets = []
-    for packet in snapshot.get("recent_packets", [])[-100:]:
+    for packet in snapshot.get("recent_packets", [])[-1000:]:
         recent_packets.append({
             "timestamp": packet.get("timestamp") or datetime.now(timezone.utc).isoformat(),
             "interface_name": packet.get("interface") or active_interface,
