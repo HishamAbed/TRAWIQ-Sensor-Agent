@@ -21,7 +21,7 @@ class LiveTrafficMonitor:
         self.analysis_interval = analysis_interval
 
         self.identity = get_agent_identity()
-        self.recent_packets = deque(maxlen=100)
+        self.recent_packets = deque(maxlen=1000)
         self.packet_history_lock = threading.Lock()
 
         self.traffic_stats = TrafficStats(
